@@ -78,3 +78,29 @@ no measured benefit. The signal remains available behind
 `reports\recency-disabled.json` verifies default behavior matches the frozen
 baseline exactly. A separate benchmark of explicit recent-work intent would
 be required before enabling it; this branch does not create or tune one.
+
+### Abstract availability audit
+
+The original scorer already counted the union of available title and
+abstract tokens and **never added a zero-valued abstract penalty**. An
+abstract-bearing record has more opportunities for lexical matches; that is
+an inherent field-availability asymmetry rather than a removable penalty.
+The parity unit test confirms that a paper without an abstract ties the
+same-title paper whose abstract supplies no additional query evidence.
+`reports\abstract-availability-audit.json` quantifies the frozen candidate
+and present-target groups before deciding whether any compensating title
+weight would be justified. No arbitrary missing-abstract bonus or per-field
+blend was added.
+
+Across 24 frozen query pools there are 1,533 deduplicated candidate
+appearances: 1,094 (71.4%) have no abstract and 439 do. The no-abstract group
+has mean score 0.513 and mean rank 36.9; abstract-bearing candidates average
+0.641 and rank 23.6. Those group differences **do not establish causation**:
+source, citations and relevance differ. Of the ten present target appearances,
+two have no abstract (`exact-resnet` and `exact-segment-anything`), and both
+rank **first**. No present target was demonstrably outranked because it lacked
+an abstract. Step verdict: **NOT NEEDED on this evidence**. The parity test
+protects against accidentally introducing a zero-field penalty, and
+`reports\abstract-availability.json` records exact frozen-baseline metric
+parity. A future metadata-fairness study would need independent relevance
+labels rather than a new weight tuned on these landmark queries.

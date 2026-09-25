@@ -28,3 +28,16 @@ async def test_recency_is_disabled_by_default_and_preserves_lexical_rank():
     assert [item.paper.year for item in ranked] == [2016, 2025]
     assert ranked[0].score == ranked[1].score
     assert all("recency disabled" in item.rank_explanation for item in ranked)
+
+
+async def test_missing_abstract_has_no_zero_field_penalty():
+    ranker = RankingAgent()
+    title_only = Paper(title="Transformer sequence model", abstract=None)
+    irrelevant_abstract = Paper(title="Transformer sequence model", abstract="Unrelated biology")
+    informative_abstract = Paper(title="Transformer sequence model", abstract="Transduction evidence")
+    results = await ranker.rank([title_only, irrelevant_abstract], "transformer sequence model")
+    assert [item.paper for item in results] == [title_only, irrelevant_abstract]
+    assert results[0].score == results[1].score
+    assert "keyword+citation+OA heuristic" in results[0].rank_explanation
+    with_evidence = await ranker.rank([title_only, informative_abstract], "transformer transduction")
+    assert with_evidence[0].paper is informative_abstract

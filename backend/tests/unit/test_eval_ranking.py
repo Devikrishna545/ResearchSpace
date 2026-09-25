@@ -4,6 +4,7 @@ from collections import Counter
 
 from app.schemas.search import SearchFilters, SearchPlan
 from scripts.eval_ranking import QUERIES, cached, evaluate, metrics, read_query_set, target_matches
+from scripts.eval_abstract_availability import audit
 from app.schemas.paper import Paper
 
 
@@ -69,3 +70,24 @@ async def test_cached_mode_is_offline_stable_and_rejects_changed_candidates(tmp_
     import pytest
     with pytest.raises(ValueError, match="changed"):
         cached(queries, digest, tmp_path)
+
+
+async def test_abstract_audit_counts_present_title_only_target_without_inventing_harm():
+    plan = SearchPlan(topic="transformer", sub_queries=["transformer"], filters=SearchFilters())
+    fixture = {
+        "id": "title-only",
+        "category": "exact_title",
+        "target": {"arxiv_id": "1706.03762"},
+        "plan": plan.model_dump(mode="json"),
+        "source_health": [],
+        "candidates": [
+            {"source": "arxiv", "title": "Transformer", "arxiv_id": "1706.03762", "abstract": None},
+            {"source": "other", "title": "Unrelated", "abstract": "biology"},
+        ],
+    }
+    report = await audit([fixture], "test-dataset")
+    assert report["candidate_appearances"] == 2
+    assert report["missing_abstract_appearances"] == 1
+    assert report["present_target_appearances"] == 1
+    assert report["present_targets_without_abstract"] == [{"query_id": "title-only", "rank": 1}]
+    assert report["abstractless_present_targets_outranked"] == 0
