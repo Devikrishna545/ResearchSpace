@@ -6,6 +6,11 @@ from app.utils.text import tokenize
 
 
 class RankingAgent:
+    def __init__(self, recency_weight: float = 0.0):
+        if not 0 <= recency_weight <= 0.06:
+            raise ValueError("recency_weight must be between 0 and 0.06")
+        self.recency_weight = recency_weight
+
     async def rank(self, papers, topic: str, domain_tags: list[str] | None = None):
         q = set(tokenize(topic))
         active_tags = domain_tags or []
@@ -25,12 +30,14 @@ class RankingAgent:
         return sorted(ranked, key=lambda r: r.score, reverse=True)
 
     def _recency_component(self, year: int | None) -> tuple[float, str]:
+        if not self.recency_weight:
+            return 0.0, "recency disabled"
         if year is None:
             return 0.0, "recency unavailable (year missing)"
         reference_year = getattr(self, "reference_year", datetime.now(timezone.utc).year)
         age = max(0, reference_year - year)
         # A small, capped signal breaks close lexical ties without outweighing relevance.
-        value = 0.06 * max(0, 1 - age / 10)
+        value = self.recency_weight * max(0, 1 - age / 10)
         return value, f"recency +{value:.3f} ({age}y old)"
 
     def _domain_boost(self, paper, tags: list[str]) -> tuple[float, list[str]]:

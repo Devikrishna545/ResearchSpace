@@ -169,9 +169,9 @@ def cached(queries: list[dict], digest: str, cache: Path) -> tuple[list[dict], d
     return fixtures, manifest
 
 
-async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year: int) -> dict:
+async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year: int, recency_weight: float = 0.0) -> dict:
     details = []
-    ranker = RankingAgent()
+    ranker = RankingAgent(recency_weight=recency_weight)
     ranker.reference_year = reference_year
     for item in fixtures:
         records = [RawPaperRecord.model_validate(record) for record in item["candidates"]]
@@ -196,6 +196,7 @@ async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year:
         "dataset_sha256": digest,
         "mode": mode,
         "reference_year": reference_year,
+        "scoring_options": {"recency_weight": recency_weight},
         "overall": metrics(details),
         "categories": {category: metrics([row for row in details if row["category"] == category]) for category in sorted(CATEGORIES)},
         "queries": details,
@@ -260,6 +261,7 @@ async def main() -> None:
     parser.add_argument("--consented-user", help="Optional user ID; reads only that member's granted contact, never stores or displays it")
     parser.add_argument("--report", type=Path, help="Write metadata-only metrics; never stores contact or candidate abstracts")
     parser.add_argument("--compare-to", type=Path, help="Compare only on identical cached candidates")
+    parser.add_argument("--recency-weight", type=float, default=0.0, help="Opt-in recency signal; default 0 after landmark-only audit")
     args = parser.parse_args()
     if args.per_source_limit < 20 or args.delay < 0:
         parser.error("Use at least 20 candidates per source and a non-negative API pause")
@@ -288,7 +290,7 @@ async def main() -> None:
             reference_year = datetime.now(timezone.utc).year
     finally:
         await close_shared_source_client()
-    report = await evaluate(fixtures, digest, "cached" if args.mode != "live" else "live", reference_year)
+    report = await evaluate(fixtures, digest, "cached" if args.mode != "live" else "live", reference_year, recency_weight=args.recency_weight)
     baseline = json.loads(args.compare_to.read_text(encoding="utf-8")) if args.compare_to else None
     display(report, baseline)
     if args.report:

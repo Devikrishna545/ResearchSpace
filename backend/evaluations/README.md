@@ -65,3 +65,16 @@ step's denominator. All eight vocabulary-mismatch targets are absent from
 their candidate pools, so even a perfect reranker cannot rescue that
 category. Candidate retrieval/query expansion is a separate future decision;
 this branch changes only deterministic ordering of candidates that exist.
+
+### Recency audit (disabled by default)
+
+`reports\recency.json` tests a capped 0–0.06 boost over ten years; recall@20
+fell from 0.417 to 0.375 and present-only MRR from 0.765 to 0.637. This query
+set deliberately targets famous landmark papers, often older than newer
+competitors, so the regression does **not** show that recency is useless when
+someone requests the *latest* work. It does show harm on this set and provides
+no measured benefit. The signal remains available behind
+`RANKING_RECENCY_WEIGHT` (0 by default, maximum 0.06), and
+`reports\recency-disabled.json` verifies default behavior matches the frozen
+baseline exactly. A separate benchmark of explicit recent-work intent would
+be required before enabling it; this branch does not create or tune one.
