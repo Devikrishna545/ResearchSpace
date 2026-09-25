@@ -4,15 +4,21 @@ from app.schemas.search import RankedPaper
 from app.sources.taxonomy import DOMAIN_TAGS
 from app.utils.text import tokenize
 
+QUERY_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "is",
+    "it", "of", "on", "or", "that", "the", "to", "was", "were", "with",
+})
+
 
 class RankingAgent:
-    def __init__(self, recency_weight: float = 0.0):
+    def __init__(self, recency_weight: float = 0.0, remove_stopwords: bool = True):
         if not 0 <= recency_weight <= 0.06:
             raise ValueError("recency_weight must be between 0 and 0.06")
         self.recency_weight = recency_weight
+        self.remove_stopwords = remove_stopwords
 
     async def rank(self, papers, topic: str, domain_tags: list[str] | None = None):
-        q = set(tokenize(topic))
+        q, ignored, kept_all = self._query_tokens(topic)
         active_tags = domain_tags or []
         ranked = []
         for p in papers:
@@ -21,6 +27,10 @@ class RankingAgent:
             recency, recency_reason = self._recency_component(p.year)
             boost, reasons = self._domain_boost(p, active_tags)
             explanation = f"keyword+citation+OA heuristic; {recency_reason}"
+            if ignored:
+                explanation += f"; ignored {ignored} common query word{'s' if ignored != 1 else ''}"
+            elif kept_all:
+                explanation += "; all query words were common, so none were removed"
             if p.source == "web":
                 base -= 0.15
                 explanation += "; web result penalty to keep scholarly matches first"
@@ -28,6 +38,15 @@ class RankingAgent:
                 explanation += f"; domain boost ({', '.join(reasons)})"
             ranked.append(RankedPaper(paper=p, score=base + recency + boost, rank_explanation=explanation))
         return sorted(ranked, key=lambda r: r.score, reverse=True)
+
+    def _query_tokens(self, topic: str) -> tuple[set[str], int, bool]:
+        tokens = set(tokenize(topic))
+        if not self.remove_stopwords:
+            return tokens, 0, False
+        content = tokens - QUERY_STOPWORDS
+        if not content:
+            return tokens, 0, bool(tokens)
+        return content, len(tokens) - len(content), False
 
     def _recency_component(self, year: int | None) -> tuple[float, str]:
         if not self.recency_weight:

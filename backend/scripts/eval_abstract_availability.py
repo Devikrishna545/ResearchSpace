@@ -38,7 +38,7 @@ async def audit(fixtures: list[dict], dataset_sha256: str) -> dict:
         records = [RawPaperRecord.model_validate(item) for item in fixture["candidates"]]
         papers = Deduplicator().merge(Normalizer().normalize(records))
         plan = SearchPlan.model_validate(fixture["plan"])
-        ranked = await RankingAgent().rank(papers, plan.topic, plan.domain_tags)
+        ranked = await RankingAgent(remove_stopwords=False).rank(papers, plan.topic, plan.domain_tags)
         without = 0
         for rank, item in enumerate(ranked, start=1):
             paper = item.paper
