@@ -26,7 +26,9 @@ class RankingAgent:
             base = overlap + min(p.citation_count, 1000) / 10000 + (0.05 if p.pdf_url or p.oa_status else 0)
             recency, recency_reason = self._recency_component(p.year)
             boost, reasons = self._domain_boost(p, active_tags)
-            explanation = f"keyword+citation+OA heuristic; {recency_reason}"
+            explanation = "keyword+citation+OA heuristic"
+            if self.recency_weight:
+                explanation += f"; {recency_reason}"
             if ignored:
                 explanation += f"; ignored {ignored} common query word{'s' if ignored != 1 else ''}"
             elif kept_all:
