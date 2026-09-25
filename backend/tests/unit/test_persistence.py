@@ -21,6 +21,7 @@ from app.services import chat_service, ingest_store, paper_service, space_servic
 from app.services.chat_service import QAOrchestrator
 from app.services.paper_service import PaperService
 from app.services.space_service import SpaceService
+from app.sources.normalizer import Normalizer
 from app.verification import trail, trail_store
 from app.verification.trail_store import trail as shared_trail
 
@@ -73,6 +74,40 @@ async def test_paper_dedupe_on_repin(db):
         assert await session.scalar(select(func.count()).select_from(Paper)) == 1
         assert await session.scalar(select(func.count()).select_from(Pin)) == 1
         assert await session.scalar(select(func.count()).select_from(Chunk)) == 1
+
+
+async def test_datacite_enrichment_reuses_owner_paper_without_unique_collision(db):
+    service = PaperService()
+    service.llm = FakeEmbedder()
+    arxiv_space = await SpaceService().create("arXiv import")
+    first = await service.pin_and_ingest(arxiv_space.id, RawPaperRecord(
+        source="arxiv", title="An identifiable preprint",
+        arxiv_id="2004.04906", abstract="Original evidence for local ingestion.",
+    ))
+    doi_record = RawPaperRecord(
+        source="openalex", title="An alternate source rendering",
+        doi="https://doi.org/10.48550/arXiv.2004.04906v3",
+    )
+    normalized = Normalizer().normalize([doi_record])[0]
+    assert normalized.arxiv_id == "2004.04906"
+    second_space = await SpaceService().create("DOI import")
+    second = await service.pin_and_ingest(second_space.id, RawPaperRecord(**normalized.model_dump()))
+    assert second.paper_id == first.paper_id
+    async with db() as session:
+        assert await session.scalar(select(func.count()).select_from(Paper)) == 1
+        assert await session.scalar(select(func.count()).select_from(Pin)) == 2
+        assert await session.scalar(select(func.count()).select_from(Chunk)) == 1
+        session.add(User(id="separate-owner", email="separate@example.com", is_admin=False))
+        await session.commit()
+    token = _active_user_id.set("separate-owner")
+    try:
+        third_space = await SpaceService().create("Private copy")
+        third = await service.pin_and_ingest(third_space.id, RawPaperRecord(**normalized.model_dump()))
+        assert third.paper_id != first.paper_id
+    finally:
+        _active_user_id.reset(token)
+    async with db() as session:
+        assert await session.scalar(select(func.count()).select_from(Paper)) == 2
 
 
 async def test_same_doi_is_separate_per_user(db):

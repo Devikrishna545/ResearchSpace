@@ -4,6 +4,7 @@ from app.schemas.paper import RawPaperRecord
 from app.schemas.search import SearchQuery
 from app.sources.base import SourceAdapter
 from app.sources import http_client as source_http
+from app.utils.identifiers import canonical_arxiv_id
 
 
 class ArxivAdapter(SourceAdapter):
@@ -33,7 +34,7 @@ class ArxivAdapter(SourceAdapter):
         for e in root.findall("a:entry", ns):
             title = (e.findtext("a:title", default="", namespaces=ns) or "").strip().replace("\n", " ")
             authors = [a.findtext("a:name", default="", namespaces=ns) for a in e.findall("a:author", ns)]
-            arxiv_id = (e.findtext("a:id", default="", namespaces=ns) or "").rsplit("/", 1)[-1]
+            arxiv_id = canonical_arxiv_id(e.findtext("a:id", default="", namespaces=ns)) or ""
             summary = (e.findtext("a:summary", default="", namespaces=ns) or "").strip()
             primary = e.find("arxiv:primary_category", ns)
             categories = [c.attrib.get("term", "") for c in e.findall("a:category", ns) if c.attrib.get("term")]

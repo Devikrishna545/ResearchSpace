@@ -91,3 +91,23 @@ async def test_abstract_audit_counts_present_title_only_target_without_inventing
     assert report["present_target_appearances"] == 1
     assert report["present_targets_without_abstract"] == [{"query_id": "title-only", "rank": 1}]
     assert report["abstractless_present_targets_outranked"] == 0
+
+
+async def test_verified_preprint_and_published_doi_aliases_use_best_rank():
+    plan = SearchPlan(topic="residual learning", sub_queries=["residual learning"], filters=SearchFilters())
+    fixture = {
+        "id": "verified-aliases",
+        "category": "exact_title",
+        "query": "residual learning",
+        "target": {"arxiv_id": "1512.03385", "doi": "10.1109/CVPR.2016.90"},
+        "plan": plan.model_dump(mode="json"),
+        "source_health": [],
+        "candidates": [
+            {"source": "crossref", "title": "Deep Residual Learning", "doi": "10.1109/CVPR.2016.90", "year": 2016},
+            {"source": "openalex", "title": "Preprint", "doi": "10.48550/arxiv.1512.03385", "year": 2015},
+        ],
+    }
+    result = await evaluate([fixture], "alias-test", "cached", 2026)
+    assert result["queries"][0]["target_present"]
+    assert result["queries"][0]["target_match_count"] == 2
+    assert result["queries"][0]["rank"] == 1
