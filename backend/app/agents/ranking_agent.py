@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.schemas.search import RankedPaper
 from app.sources.taxonomy import DOMAIN_TAGS
 from app.utils.text import tokenize
@@ -11,15 +13,25 @@ class RankingAgent:
         for p in papers:
             overlap = len(q & set(tokenize(" ".join([p.title, p.abstract or ""])))) / max(1, len(q))
             base = overlap + min(p.citation_count, 1000) / 10000 + (0.05 if p.pdf_url or p.oa_status else 0)
+            recency, recency_reason = self._recency_component(p.year)
             boost, reasons = self._domain_boost(p, active_tags)
-            explanation = "keyword+citation+OA heuristic"
+            explanation = f"keyword+citation+OA heuristic; {recency_reason}"
             if p.source == "web":
                 base -= 0.15
                 explanation += "; web result penalty to keep scholarly matches first"
             if boost:
                 explanation += f"; domain boost ({', '.join(reasons)})"
-            ranked.append(RankedPaper(paper=p, score=base + boost, rank_explanation=explanation))
+            ranked.append(RankedPaper(paper=p, score=base + recency + boost, rank_explanation=explanation))
         return sorted(ranked, key=lambda r: r.score, reverse=True)
+
+    def _recency_component(self, year: int | None) -> tuple[float, str]:
+        if year is None:
+            return 0.0, "recency unavailable (year missing)"
+        reference_year = getattr(self, "reference_year", datetime.now(timezone.utc).year)
+        age = max(0, reference_year - year)
+        # A small, capped signal breaks close lexical ties without outweighing relevance.
+        value = 0.06 * max(0, 1 - age / 10)
+        return value, f"recency +{value:.3f} ({age}y old)"
 
     def _domain_boost(self, paper, tags: list[str]) -> tuple[float, list[str]]:
         boost = 0.0
