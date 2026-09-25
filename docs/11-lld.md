@@ -138,7 +138,7 @@ Initial retrieval failures return an abstention with a synthetic REVISE verdict.
 |---|---|
 | `ArxivAdapter` | Atom API; adds `cat:` fragments from domain tags; captures categories and PDF link. |
 | `OpenAlexAdapter` | Works API; normalizes DOI, returns citation count, OA status, and PDF URL. |
-| `CrossrefAdapter` | Works API; extracts title, authors, year, DOI, venue, and reference count. |
+| `CrossrefAdapter` | Works API; extracts title, authors, year, DOI, venue, citation count, JATS abstract, and candidate HTTPS PDF links intended for text mining/similarity checking. `vor` is not taken as proof of open access. |
 | `PubMedAdapter` | NCBI `esearch` then `esummary`; optional API key; returns PMID, DOI, authors, journal, and year. |
 | `SemanticScholarAdapter` | Graph API; requires `SEMANTIC_SCHOLAR_API_KEY` to avoid unauthenticated rate limits. |
 | `COREAdapter` | CORE v3; returns empty list unless `CORE_API_KEY` is configured. |
@@ -152,7 +152,7 @@ Initial retrieval failures return an abstention with a synthetic REVISE verdict.
 
 ## 5. Ingestion internals
 
-`validate_public_https_url(url)` rejects missing host, non-HTTPS scheme, loopback, private, link-local, multicast, reserved, unspecified, and invalid IPs. `PaperService` validates original URLs and final redirect URLs.
+`validate_public_https_url(url)` rejects missing host, non-HTTPS scheme, loopback, private, link-local, multicast, reserved, unspecified, and invalid IPs. `PaperService` validates the original PDF URL and each redirect before requesting it.
 
 Limits and parsing:
 
@@ -166,9 +166,9 @@ Limits and parsing:
 
 `OllamaClient.embed` posts to `/api/embed` in batches of 32. `_validate_vectors` requires matching vector count, non-empty vectors, and one shared vector dimension. If validation fails, chunks are not partially published.
 
-`_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks.
+`_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL, and fills missing abstracts/PDF candidates on a re-pin without overwriting existing metadata. The metadata parser strips JATS/HTML markup and collapses whitespace in title/abstract fields; the cross-source author merge prefers a full name over a unique same-position surname/initial variant while keeping ambiguous names distinct. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks.
 
-Statuses are QUEUED, FETCHING, PARSING, CHUNKING, EMBEDDING, PROFILING, READY, FAILED, and DEGRADED. Abstract-only ingest is DEGRADED. Exceptions mark FAILED.
+Statuses are QUEUED, FETCHING, PARSING, CHUNKING, EMBEDDING, PROFILING, READY, FAILED, and DEGRADED. Publisher links can require authentication; HTML/login pages, 401/403 responses, oversized downloads and non-PDF bytes cannot be ingested as paper text. An abstract-only ingest has readable chunks but stays DEGRADED; missing accessible PDF and abstract stays DEGRADED with no chunks. Exceptions mark FAILED. Unpaywall remains a stub pending separate consent for its required contact email.
 
 ## 6. Annotations and paper reader internals
 

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -254,6 +255,101 @@ async def test_abstract_only_ingest_marks_degraded(db):
     async with db() as session:
         status = await session.scalar(select(Paper.ingest_status).where(Paper.id == result.paper_id))
     assert status == "DEGRADED"
+
+
+async def test_repin_enriches_existing_paper_and_reads_abstract_when_pdf_unavailable(db, monkeypatch):
+    space = await SpaceService().create("Crossref metadata")
+    async with db() as session:
+        session.add(Paper(id="legacy-crossref", owner_id="test-owner", doi="10.1039/d3ay00704a",
+                          title="Effect of <i>Borassus flabellifer</i>\n extracts",
+                          authors=[], source="crossref", raw_payload={}, ingest_status="DEGRADED"))
+        await session.commit()
+    service = PaperService()
+    service.llm = FakeEmbedder()
+
+    async def unavailable_pdf(url):
+        return []
+
+    monkeypatch.setattr(service, "_fetch_pdf_pages", unavailable_pdf)
+    result = await service.pin_and_ingest(space.id, RawPaperRecord(
+        source="crossref", title="Effect of <i>Borassus flabellifer</i> extracts",
+        abstract="<jats:p>There is readable evidence in this abstract.</jats:p>",
+        doi="10.1039/d3ay00704a", pdf_url="https://publisher.example/restricted.pdf",
+    ))
+    assert result.paper_id == "legacy-crossref"
+    assert result.status.value == "DEGRADED"
+    assert "abstract only" in result.message
+    async with db() as session:
+        paper = await session.get(Paper, result.paper_id)
+        chunks = (await session.execute(select(Chunk).where(Chunk.paper_id == result.paper_id))).scalars().all()
+    assert paper.title == "Effect of Borassus flabellifer extracts"
+    assert paper.abstract == "There is readable evidence in this abstract."
+    assert paper.pdf_url == "https://publisher.example/restricted.pdf"
+    assert len(chunks) == 1 and "readable evidence" in chunks[0].text
+    assert "<jats:" not in chunks[0].text
+
+
+@pytest.mark.parametrize(("status", "content_type", "body"), [
+    (403, "text/html", b"<html>Sign in to continue</html>"),
+    (200, "text/html", b"<html>Sign in to continue</html>"),
+    (200, "application/pdf", b"<html>Sign in to continue</html>"),
+])
+async def test_pdf_fetch_never_accepts_publisher_login_or_non_pdf(monkeypatch, status, content_type, body):
+    service = PaperService()
+    real_client = httpx.AsyncClient
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(status, headers={"content-type": content_type}, content=body)
+
+    def client_factory(**kwargs):
+        assert kwargs["follow_redirects"] is False
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(paper_service.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(paper_service, "validate_public_https_url", lambda url: url.startswith("https://publisher.example/"))
+    assert await service._fetch_pdf_pages("https://publisher.example/paper.pdf") == []
+    assert requested == ["https://publisher.example/paper.pdf"]
+
+
+async def test_pdf_fetch_checks_each_redirect_before_request(monkeypatch):
+    service = PaperService()
+    real_client = httpx.AsyncClient
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://127.0.0.1/private"})
+
+    def client_factory(**kwargs):
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(paper_service.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(paper_service, "validate_public_https_url", lambda url: url == "https://publisher.example/paper.pdf")
+    assert await service._fetch_pdf_pages("https://publisher.example/paper.pdf") == []
+    assert requested == ["https://publisher.example/paper.pdf"]
+
+
+async def test_pdf_fetch_accepts_real_pdf_magic_after_safe_redirect(monkeypatch):
+    service = PaperService()
+    real_client = httpx.AsyncClient
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        if request.url.path == "/paper.pdf":
+            return httpx.Response(302, headers={"location": "/download.pdf"})
+        return httpx.Response(200, headers={"content-type": "application/pdf"}, content=b"%PDF-1.7\nvalid-pdf")
+
+    def client_factory(**kwargs):
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(paper_service.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(paper_service, "validate_public_https_url", lambda url: url.startswith("https://publisher.example/"))
+    monkeypatch.setattr(paper_service, "_parse_pdf_pages", lambda data: ["Readable PDF text"] if data.startswith(b"%PDF-") else [])
+    assert await service._fetch_pdf_pages("https://publisher.example/paper.pdf") == ["Readable PDF text"]
+    assert requested == ["https://publisher.example/paper.pdf", "https://publisher.example/download.pdf"]
 
 async def test_status_endpoint_reads_db_and_404s(db, monkeypatch):
     from fastapi import HTTPException

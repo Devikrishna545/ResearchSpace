@@ -18,6 +18,16 @@ Research Assistant is a local-first, privacy-preserving research workspace for f
 - Explicit Alembic migrations with a retained SQLite backup and fail-closed startup; individual note/finding sharing through edited copy, mailto, a locally generated PNG, and optional separately connected LinkedIn member posting.
 - Account Settings in the profile-avatar menu: administrators open separate create-user and password-reset dialogs; each browser can choose Light, Dark, or System appearance. The System choice follows OS theme changes; no profile photo upload is required.
 
+Crossref titles and JATS abstracts are converted to readable text before search
+and ingestion. Its publisher-provided PDF links are only **candidates**, not proof of
+open access: publisher login pages, restricted responses and non-PDF content
+are rejected. An available abstract can still be read as a `DEGRADED`
+abstract-only paper; a record with neither accessible PDF nor abstract remains
+`DEGRADED` without chunks. Re-pinning an existing record can enrich its
+missing metadata; there is no automatic rewrite of saved papers. Unpaywall
+lookups are not enabled: they would require a separately authorized real
+contact email, not an OpenAlex-only consent address.
+
 ## Screenshots
 
 | Area | Placeholder | Caption |

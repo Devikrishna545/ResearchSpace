@@ -1,4 +1,5 @@
 from difflib import SequenceMatcher
+import re
 
 from app.schemas.paper import Paper
 from app.utils.identifiers import canonical_arxiv_id, canonical_doi
@@ -89,15 +90,61 @@ class Deduplicator:
 
     @staticmethod
     def _first_author_surname(paper: Paper) -> str | None:
-        if paper.authors and paper.authors[0] and paper.authors[0].split():
-            return paper.authors[0].split()[-1].lower()
-        return None
+        details = Deduplicator._author_details(paper.authors[0]) if paper.authors else None
+        return details[0][0] if details else None
+
+    @staticmethod
+    def _author_details(name: str) -> tuple[tuple[str, str], str, bool] | None:
+        if ',' in name:
+            surname, given = name.split(',', 1)
+            surname = ' '.join(surname.split())
+            given = ' '.join(given.replace('.', ' ').split())
+        else:
+            words = name.replace('.', ' ').split()
+            if len(words) < 2:
+                return None
+            if len(words[-1]) == 1 and len(words[0]) > 1:
+                surname, given = words[0], words[-1]
+            else:
+                surname, given = words[-1], words[0]
+        if not surname or not given:
+            return None
+        return (surname.casefold(), given[0].casefold()), given.casefold(), len(given) == 1
+
+    @classmethod
+    def _merge_authors(cls, existing: list[str], incoming: list[str]) -> list[str]:
+        def normalized(name: str) -> str:
+            return re.sub(r'[\s.,]+', ' ', name).strip().casefold()
+
+        left = [cls._author_details(name) for name in existing]
+        right = [cls._author_details(name) for name in incoming]
+        result = existing.copy()
+        seen = {normalized(name) for name in result}
+        for index, name in enumerate(incoming):
+            details = right[index]
+            if details and index < len(existing) and left[index] and left[index][0] == details[0]:
+                signature = details[0]
+                if (sum(item is not None and item[0] == signature for item in left) == 1
+                        and sum(item is not None and item[0] == signature for item in right) == 1):
+                    prior = left[index]
+                    if prior[2] and not details[2]:
+                        seen.discard(normalized(result[index]))
+                        result[index] = name
+                        seen.add(normalized(name))
+                        continue
+                    if details[2] or prior[1] == details[1]:
+                        continue
+            key = normalized(name)
+            if key not in seen:
+                result.append(name)
+                seen.add(key)
+        return result
 
     def _merge_two(self, a, b):
         data = a.model_dump()
         for k, v in b.model_dump().items():
             if k == 'authors':
-                data[k] = list(dict.fromkeys((data.get(k) or []) + (v or [])))
+                data[k] = self._merge_authors(data.get(k) or [], v or [])
             elif k == 'citation_count':
                 data[k] = max(data.get(k) or 0, v or 0)
             elif k == 'raw_payload':

@@ -17,6 +17,32 @@ def test_deduplicates_fuzzy_title_author_year():
     assert len(Deduplicator().merge(papers))==1
 
 
+def test_merged_authors_prefer_full_names_over_unambiguous_initials():
+    papers = [
+        Paper(title="Study", doi="10.123/study", authors=["Vasudevan V", "Prabaharan J"], source="openalex"),
+        Paper(title="Study", doi="10.123/study", authors=["Vinduja Vasudevan", "Janani Prabaharan"], source="crossref"),
+    ]
+    assert Deduplicator().merge(papers)[0].authors == ["Vinduja Vasudevan", "Janani Prabaharan"]
+
+
+def test_authors_with_same_surname_and_initial_are_not_conflated():
+    papers = [
+        Paper(title="Study", doi="10.123/study", authors=["Alice Smith", "Andrew Smith"], source="openalex"),
+        Paper(title="Study", doi="10.123/study", authors=["Smith A", "Amy Smith", "Bob Smith"], source="crossref"),
+    ]
+    assert Deduplicator().merge(papers)[0].authors == [
+        "Alice Smith", "Andrew Smith", "Smith A", "Amy Smith", "Bob Smith",
+    ]
+
+
+def test_names_on_same_source_record_are_not_collapsed_by_initial():
+    papers = [
+        Paper(title="Study", doi="10.123/study", authors=["Alice Smith", "Smith A"], source="openalex"),
+        Paper(title="Study", doi="10.123/study", authors=["Bob Jones"], source="crossref"),
+    ]
+    assert Deduplicator().merge(papers)[0].authors == ["Alice Smith", "Smith A", "Bob Jones"]
+
+
 def test_deduplicator_merges_variants_and_stays_fast():
     """Regression: fuzzy dedup was O(n^2) with per-comparison normalization (~2.4s for 90 records)."""
     import time

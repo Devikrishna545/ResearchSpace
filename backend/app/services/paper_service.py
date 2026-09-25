@@ -3,7 +3,7 @@ import hashlib
 import io
 import logging
 from html.parser import HTMLParser
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ from app.services import ingest_store
 from app.utils.identifiers import canonical_arxiv_id, canonical_doi
 from app.utils.net import validate_public_https_url
 from app.utils.retry import retry_sqlite_locked
+from app.utils.text import clean_metadata_text
 
 logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 30 * 1024 * 1024
@@ -159,28 +160,40 @@ class PaperService:
 
     async def _fetch_pdf_pages(self, url: str) -> list[str]:
         """Download a PDF safely and return its text page by page."""
-        if not validate_public_https_url(url):
-            logger.warning('Rejected unsafe PDF URL: %s', url)
-            return []
         try:
-            data = bytearray()
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers={'User-Agent': self.settings.source_user_agent}) as c:
-                async with c.stream('GET', url) as r:
-                    r.raise_for_status()
-                    if not validate_public_https_url(str(r.url)):
-                        logger.warning('Rejected unsafe final PDF URL after redirects: %s', r.url)
-                        return []
-                    async for chunk in r.aiter_bytes():
-                        data.extend(chunk)
-                        if len(data) > MAX_PDF_BYTES:
-                            logger.warning('Rejected oversized PDF download: %s', url)
+            async with asyncio.timeout(35):
+                async with httpx.AsyncClient(timeout=30.0, follow_redirects=False, headers={'User-Agent': self.settings.source_user_agent}) as c:
+                    current_url = url
+                    for _ in range(6):
+                        if not validate_public_https_url(current_url):
+                            logger.warning('Rejected unsafe PDF URL')
                             return []
-            if bytes(data[:5]) != b'%PDF-':
-                logger.warning('Rejected non-PDF content from %s', url)
-                return []
-            return await asyncio.to_thread(_parse_pdf_pages, bytes(data))
-        except Exception as exc:
-            logger.warning('PDF fetch/parse failed for %s: %s', url, exc)
+                        async with c.stream('GET', current_url) as r:
+                            if r.status_code in {301, 302, 303, 307, 308}:
+                                location = r.headers.get('location')
+                                if not location:
+                                    logger.warning('Publisher PDF redirect has no location')
+                                    return []
+                                current_url = urljoin(str(r.url), location)
+                                continue
+                            r.raise_for_status()
+                            if 'html' in r.headers.get('content-type', '').lower():
+                                logger.warning('Publisher returned HTML instead of a PDF')
+                                return []
+                            data = bytearray()
+                            async for chunk in r.aiter_bytes():
+                                data.extend(chunk)
+                                if len(data) > MAX_PDF_BYTES:
+                                    logger.warning('Rejected oversized PDF download')
+                                    return []
+                            if bytes(data[:5]) != b'%PDF-':
+                                logger.warning('Rejected non-PDF publisher content')
+                                return []
+                            return await asyncio.to_thread(_parse_pdf_pages, bytes(data))
+                    logger.warning('Publisher PDF exceeded redirect limit')
+                    return []
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+            logger.warning('Publisher PDF unavailable (%s)', type(exc).__name__)
             return []
 
     async def _fetch_pdf_text(self, url: str) -> str | None:
@@ -297,6 +310,11 @@ class PaperService:
 
     async def pin_and_ingest(self, space_id, record):
         paper = Paper(**record.model_dump(exclude={'url'}))
+        paper.title = clean_metadata_text(paper.title) or ''
+        if not paper.title:
+            raise ValueError('Paper title has no readable text')
+        paper.abstract = clean_metadata_text(paper.abstract)
+        paper.authors = [name for author in paper.authors if (name := clean_metadata_text(author))]
         paper.doi = canonical_doi(paper.doi)
         paper.arxiv_id = canonical_arxiv_id(paper.arxiv_id)
         paper_id = await self._upsert_paper_row(paper, None, False)
@@ -330,7 +348,8 @@ class PaperService:
 
             if not text:
                 await self._update_status(str(paper.id), IngestStatus.DEGRADED)
-                return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=IngestStatus.DEGRADED, message='Pinned; no full text or abstract available')
+                message = 'Pinned; publisher PDF unavailable and no abstract available' if paper.pdf_url else 'Pinned; no full text or abstract available'
+                return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=IngestStatus.DEGRADED, message=message)
 
             await self._update_status(str(paper.id), IngestStatus.CHUNKING)
             # Chunk per page so each citation can name a real page and section.
@@ -352,7 +371,8 @@ class PaperService:
             await ingest_store.vector_store.upsert(space_id, chunks, vectors)
             ingest_store.register_chunks(space_id, chunks)
             await self._update_status(str(paper.id), final_status)
-            return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=final_status, message=f'Pinned; ingested {len(chunks)} chunks')
+            message = f'Pinned; abstract only (full text unavailable); ingested {len(chunks)} chunks' if final_status == IngestStatus.DEGRADED else f'Pinned; ingested {len(chunks)} chunks'
+            return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=final_status, message=message)
         except Exception as exc:
             logger.exception('Paper ingest failed for %s', paper.id)
             await self._update_status(str(paper.id), IngestStatus.FAILED)
@@ -365,6 +385,13 @@ class PaperService:
             async with SessionLocal() as session:
                 existing = await self._find_existing_paper(session, paper, content_hash)
                 if existing:
+                    cleaned_title = clean_metadata_text(existing.title)
+                    if cleaned_title and cleaned_title != existing.title:
+                        existing.title = cleaned_title
+                    if not existing.abstract and paper.abstract:
+                        existing.abstract = paper.abstract
+                    if not existing.pdf_url and paper.pdf_url:
+                        existing.pdf_url = paper.pdf_url
                     if paper.source == 'web' and paper.pdf_url:
                         existing.title = paper.title
                         existing.abstract = paper.abstract
