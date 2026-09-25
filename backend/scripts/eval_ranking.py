@@ -50,17 +50,18 @@ def read_query_set(path: Path) -> tuple[list[dict], str]:
         if not name or name in identifiers or not name.replace("-", "").isalnum():
             raise ValueError(f"Invalid or duplicate query ID: {name!r}")
         identifiers.add(name)
-        if not row["query"].strip() or set(row["target"]) not in ({"arxiv_id"}, {"doi"}):
-            raise ValueError(f"Query {name} needs text and exactly one DOI or arXiv target")
-        if not next(iter(row["target"].values())).strip():
+        if not row["query"].strip() or not set(row["target"]) <= {"arxiv_id", "doi"} or not row["target"]:
+            raise ValueError(f"Query {name} needs text and at least one DOI or arXiv target")
+        if not all(value.strip() for value in row["target"].values()):
             raise ValueError(f"Query {name} has an empty canonical identifier")
     return queries, hashlib.sha256(content).hexdigest()
 
 
 def target_matches(paper: Paper | RawPaperRecord, target: dict) -> bool:
-    if "arxiv_id" in target:
-        return canonical_arxiv_id(paper.arxiv_id) == canonical_arxiv_id(target["arxiv_id"])
-    return canonical_doi(paper.doi) == canonical_doi(target["doi"])
+    return (
+        ("arxiv_id" in target and canonical_arxiv_id(paper.arxiv_id) == canonical_arxiv_id(target["arxiv_id"]))
+        or ("doi" in target and canonical_doi(paper.doi) == canonical_doi(target["doi"]))
+    )
 
 
 def compact_record(record: RawPaperRecord) -> dict:
@@ -204,6 +205,7 @@ async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year:
 def metrics(rows: list[dict]) -> dict:
     ranks = [row["rank"] for row in rows if row["rank"] is not None]
     count = len(rows)
+    present = len(ranks)
     return {
         "queries": count,
         "target_absent": count - len(ranks),
@@ -213,6 +215,9 @@ def metrics(rows: list[dict]) -> dict:
         "recall_at_10": round(sum(rank <= 10 for rank in ranks) / count, 4) if count else 0,
         "recall_at_20": round(sum(rank <= 20 for rank in ranks) / count, 4) if count else 0,
         "mrr": round(sum(1 / rank for rank in ranks) / count, 4) if count else 0,
+        "recall_at_10_present": round(sum(rank <= 10 for rank in ranks) / present, 4) if present else None,
+        "recall_at_20_present": round(sum(rank <= 20 for rank in ranks) / present, 4) if present else None,
+        "mrr_present": round(sum(1 / rank for rank in ranks) / present, 4) if present else None,
         "median_rank_present": round(statistics.median(ranks), 3) if ranks else None,
         "mean_rank_present": round(statistics.mean(ranks), 3) if ranks else None,
     }
@@ -227,7 +232,10 @@ def display(report: dict, previous: dict | None = None) -> None:
             f"ranking_misses@10={result['ranking_failures_at_10']} "
             f"recall@10={result['recall_at_10']:.3f} recall@20={result['recall_at_20']:.3f} "
             f"MRR={result['mrr']:.3f} median_rank_present={result['median_rank_present']} "
-            f"mean_rank_present={result['mean_rank_present']}"
+            f"mean_rank_present={result['mean_rank_present']} "
+            f"present_only_recall@10={result['recall_at_10_present']} "
+            f"present_only_recall@20={result['recall_at_20_present']} "
+            f"present_only_MRR={result['mrr_present']}"
         )
     prior = {row["id"]: row for row in previous["queries"]} if previous else {}
     print("query_id | category | candidates | target_present | rank_before | rank_after | delta")

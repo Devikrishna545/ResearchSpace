@@ -17,6 +17,8 @@ def test_query_set_has_known_identifier_targets_and_all_categories():
     target = {"arxiv_id": "2004.04906"}
     assert target_matches(Paper(title="Different wording", arxiv_id="2004.04906v3"), target)
     assert not target_matches(Paper(title="Dense Passage Retrieval for Open-Domain Question Answering"), target)
+    aliases = {"arxiv_id": "1512.03385", "doi": "10.1109/CVPR.2016.90"}
+    assert target_matches(Paper(title="Unrelated title", doi="https://doi.org/10.1109/CVPR.2016.90"), aliases)
 
 
 def test_metrics_separate_missing_candidates_from_ranking_failures():
@@ -28,6 +30,9 @@ def test_metrics_separate_missing_candidates_from_ranking_failures():
     assert summary["recall_at_10"] == 0.3333
     assert summary["recall_at_20"] == 0.6667
     assert summary["mrr"] == 0.3556
+    assert summary["recall_at_10_present"] == 0.5
+    assert summary["recall_at_20_present"] == 1.0
+    assert summary["mrr_present"] == 0.5333
     assert summary["median_rank_present"] == 8
     assert summary["mean_rank_present"] == 8
 

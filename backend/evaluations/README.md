@@ -5,6 +5,9 @@ exact-title, eight descriptive, and eight vocabulary-mismatch queries. Matching
 uses canonical arXiv IDs or DOIs, **never title similarity**. The vocabulary
 mismatch category exposes weaknesses that deterministic lexical ranking may not
 fix; do not drop its missing-target queries.
+Two exact-title targets also list their verified published DOIs because
+OpenAlex/Crossref candidates can carry the DOI but omit the arXiv identifier.
+Both aliases identify the same paper; other works sharing a title do not count.
 
 From `backend`, run:
 
@@ -31,8 +34,34 @@ Without the flag OpenAlex stays unidentified, even if an admin opted in.
 Reports count targets absent from the candidate set separately from targets
 present but ranked below 10 or 20. Recall@10, recall@20 and MRR use **all**
 queries (absent target = miss/zero reciprocal rank); median and mean rank
-apply only to present targets and are labeled accordingly. The per-query table
-reports candidate count, presence and target rank. Use `cached --compare-to
+apply only to present targets and are labeled accordingly. Present-only
+recall@10/@20 and MRR are also reported so ranking changes can be distinguished
+from retrieval failures. The per-query table reports candidate count, presence
+and target rank. Use `cached --compare-to
 <earlier-report>` for rank-before/rank-after deltas on the **same** fixtures;
 never interpret changes between independently fetched live candidate sets as
 isolated ranking improvements.
+
+## Frozen baseline before ranking changes
+
+The initial ID-only target list marked two exact-title targets absent because
+the returned records carried only their published DOIs, not their arXiv IDs.
+Crossref confirmed those DOIs identify the **same** work (title and first
+author match the arXiv work). The raw candidate arrays were not changed or
+refetched. The original snapshot/report remain in the ignored local
+`backend\data\ranking-eval-initial-identifiers\`; the full before/after
+accounting and both DOI mappings are committed in
+`reports\doi-alias-audit.json`.
+
+| Target definitions | Absent / 24 | Recall@10 | Recall@20 | MRR | Present-only recall@10 | Present-only MRR | Mean present rank |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Original arXiv-only | 16 | 0.292 | 0.333 | 0.235 | 0.875 | 0.706 | 4.625 |
+| Corrected (two verified DOI aliases) | 14 | 0.375 | 0.417 | 0.319 | 0.900 | 0.765 | 3.900 |
+
+The corrected dataset and report in `reports\baseline.json` are frozen for
+all subsequent ranking steps. Any future target correction requires rerunning
+**every** step on the newly identified dataset, not silently changing one
+step's denominator. All eight vocabulary-mismatch targets are absent from
+their candidate pools, so even a perfect reranker cannot rescue that
+category. Candidate retrieval/query expansion is a separate future decision;
+this branch changes only deterministic ordering of candidates that exist.

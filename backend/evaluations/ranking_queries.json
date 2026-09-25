@@ -4,12 +4,12 @@
   "queries": [
     {"id": "exact-transformers", "category": "exact_title", "query": "Attention Is All You Need", "target": {"arxiv_id": "1706.03762"}},
     {"id": "exact-bert", "category": "exact_title", "query": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", "target": {"arxiv_id": "1810.04805"}},
-    {"id": "exact-resnet", "category": "exact_title", "query": "Deep Residual Learning for Image Recognition", "target": {"arxiv_id": "1512.03385"}},
+    {"id": "exact-resnet", "category": "exact_title", "query": "Deep Residual Learning for Image Recognition", "target": {"arxiv_id": "1512.03385", "doi": "10.1109/CVPR.2016.90"}},
     {"id": "exact-diffusion", "category": "exact_title", "query": "Denoising Diffusion Probabilistic Models", "target": {"arxiv_id": "2006.11239"}},
     {"id": "exact-lora", "category": "exact_title", "query": "LoRA: Low-Rank Adaptation of Large Language Models", "target": {"arxiv_id": "2106.09685"}},
     {"id": "exact-flashattention", "category": "exact_title", "query": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness", "target": {"arxiv_id": "2205.14135"}},
     {"id": "exact-sentencebert", "category": "exact_title", "query": "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks", "target": {"arxiv_id": "1908.10084"}},
-    {"id": "exact-segment-anything", "category": "exact_title", "query": "Segment Anything", "target": {"arxiv_id": "2304.02643"}},
+    {"id": "exact-segment-anything", "category": "exact_title", "query": "Segment Anything", "target": {"arxiv_id": "2304.02643", "doi": "10.1109/ICCV51070.2023.00371"}},
 
     {"id": "descriptive-transformers", "category": "descriptive", "query": "transformer architecture for sequence transduction", "target": {"arxiv_id": "1706.03762"}},
     {"id": "descriptive-dpr", "category": "descriptive", "query": "dense passage retriever for open domain question answering", "target": {"arxiv_id": "2004.04906"}},
