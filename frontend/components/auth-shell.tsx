@@ -5,6 +5,7 @@ import { api, ApiError, AuthStatus, setCsrfToken } from "@/lib/api";
 import { AccountSettings } from "./account-settings";
 import { LegacyNotifications } from "./legacy-notifications";
 import { OpenAlexConsentDialog } from "./openalex-consent-dialog";
+import { BrandWordmark } from "./brand";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Request failed. Please try again.";
@@ -54,7 +55,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   if (!status) return (
     <main className="mx-auto flex min-h-screen max-w-md items-center px-5">
       <div className="panel w-full p-8">
-        <h1 className="font-serif text-3xl">Research Assistant</h1>
+        <h1 className="text-3xl"><BrandWordmark /></h1>
         {error ? <><p role="alert" className="mt-4 text-sm text-rose">{error}</p><button className="btn mt-5" onClick={() => void refresh()}>Retry connection</button></> : <p className="mt-4 text-muted">Checking your session…</p>}
       </div>
     </main>
@@ -71,7 +72,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
 
   return <>
     <header className="relative z-50 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-white/70 px-5 py-2 text-sm md:px-10">
-      <span className="font-serif text-lg font-semibold text-ink">Research Assistant</span>
+      <BrandWordmark className="text-lg" />
       <div className="flex items-center gap-2">
         <LegacyNotifications warning={status.legacy_warning} />
         {status.user ? <AccountSettings user={status.user} consent={status.openalex_consent} busy={busy} onConsentChanged={refresh} onLogoutAll={() => authenticate(api.logoutAll)} /> : null}
@@ -105,7 +106,7 @@ function AuthForm({ setup, busy, error, onSubmit }: {
   }
   return <main className="mx-auto flex min-h-screen max-w-md items-center px-5">
     <form className="panel w-full space-y-5 p-8" onSubmit={submit}>
-      <div><p className="eyebrow mb-2">Research Assistant</p><h1 className="font-serif text-3xl">{setup ? "Set up your account" : "Welcome back"}</h1>
+      <div><div className="mb-4 text-2xl"><BrandWordmark /></div><h1 className="font-serif text-3xl">{setup ? "Set up your account" : "Welcome back"}</h1>
         <p className="mt-2 text-sm text-muted">{setup ? "Use your one-time setup token to create the first administrator." : "Sign in to open your research spaces."}</p></div>
       {setup ? <label className="block text-sm font-medium">Setup token<input className="input mt-2" type="password" autoComplete="off" required value={token} onChange={(event) => setToken(event.target.value)} /></label> : null}
       <label className="block text-sm font-medium">Email<input className="input mt-2" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>

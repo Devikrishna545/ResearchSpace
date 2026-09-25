@@ -1,5 +1,8 @@
 ﻿# 11. Low Level Design
 
+The user-facing product is **R.Space**; this document retains historical
+component names and the existing repository/database/API identifiers.
+
 ## Table of contents
 
 1. Module breakdown
@@ -57,6 +60,7 @@ shutdown. No Redis or public cache access is involved.
 |---|---|---|
 | `DiscoveryService` | `discover(self, topic, filters=None)` | Plans, fans out, normalizes, deduplicates, ranks, and partitions web results. |
 | `PaperService` | `pin_and_ingest`, `capture_web`, `get`, `get_status`, `unpin` | Handles persistence, SSRF-safe fetches, parsing, chunking, embedding, and vector registration. |
+| `PdfUploadService` | `ingest(space_id, uploaded, title)` | Streams owner-authenticated multipart PDFs to private storage, reuses the existing owner/content hash, parses pages, persists embeddings and pins, and reports scanned-PDF degradation. |
 | `QAOrchestrator` | `answer(self, space_id, question)` | Builds memory, rewrites queries, retrieves evidence, runs verification, persists turns and trails. |
 | `CompareService` | `compare`, `list_reports`, `get_report` | Validates pins, builds profiles, generates matrix and gaps, verifies conclusions, caches reports. |
 | `NoteService` | `auto_generate`, `create`, `update`, `delete`, `list`, `annotations`, `augment_evidence_with_notes` | Implements notebook, auto notes, reader annotations, and note evidence chunks. |
@@ -157,6 +161,7 @@ Initial retrieval failures return an abstention with a synthetic REVISE verdict.
 Limits and parsing:
 
 - `MAX_PDF_BYTES = 30 * 1024 * 1024`.
+- Multipart requests have a streaming ASGI receive cap of 30 MiB plus 1 MiB for form overhead; the PDF part itself has a strict 30 MiB streaming cap. Files are spooled and never read unbounded from the request.
 - `MAX_PDF_PAGES = 300`.
 - `MAX_WEB_CAPTURE_BYTES = 5 * 1024 * 1024`.
 - PDFs must start with `%PDF-`.
@@ -169,6 +174,17 @@ Limits and parsing:
 `_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL, and fills missing abstracts/PDF candidates on a re-pin without overwriting existing metadata. The metadata parser strips JATS/HTML markup and collapses whitespace in title/abstract fields; the cross-source author merge prefers a full name over a unique same-position surname/initial variant while keeping ambiguous names distinct. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks.
 
 Statuses are QUEUED, FETCHING, PARSING, CHUNKING, EMBEDDING, PROFILING, READY, FAILED, and DEGRADED. Publisher links can require authentication; HTML/login pages, 401/403 responses, oversized downloads and non-PDF bytes cannot be ingested as paper text. An abstract-only ingest has readable chunks but stays DEGRADED; missing accessible PDF and abstract stays DEGRADED with no chunks. Exceptions mark FAILED. Unpaywall remains a stub pending separate consent for its required contact email.
+
+For local uploads, `UPLOAD_DIR` defaults to `%LOCALAPPDATA%\R.Space\uploads` on
+Windows and must resolve outside the repository. The owner directory is a
+SHA-256 digest of the authenticated ID; filenames are generated from the
+persisted paper ID, not the client filename. A PDF must begin with `%PDF-`,
+parse as a PDF, and contain at most 300 pages. Parsed pages use the same
+section-aware chunker and configured local Ollama embeddings as fetched
+papers. A text-free scan is stored/pinned as `DEGRADED` without chunks, not
+claimed citable. The original file is served only by the authenticated,
+owner-checked `/v1/papers/{paper_id}/file` route; no filesystem path is sent to
+the browser. Source-cache keys and Google Scholar behavior are unaffected.
 
 ## 6. Annotations and paper reader internals
 
@@ -229,10 +245,12 @@ Generated from live `http://localhost:8321/openapi.json`.
 | GET | `/v1/spaces/{space_id}/search-content` | Query `q` | Matching notes and turns | 404, 422 |
 | POST | `/v1/spaces/{space_id}/search` | `SearchQuery` | `RankedPaperList` with results, web_results, source_health | 422 validation |
 | POST | `/v1/spaces/{space_id}/papers` | `RawPaperRecord` | `IngestJob` | 404, 422 |
+| POST | `/v1/spaces/{space_id}/papers/upload` | Multipart `file` (PDF), optional `title` | `IngestJob` | 401, 403, 404, 413, 422 |
 | DELETE | `/v1/spaces/{space_id}/papers/{paper_id}` | Path IDs | Unpin result | 422 |
 | POST | `/v1/spaces/{space_id}/web-captures` | `WebCaptureRequest { url, title, content }` | `IngestJob` | 422 or capture validation errors |
 | GET | `/v1/papers/{paper_id}` | Path `paper_id` | Paper DTO or detail not found object | 422 |
 | GET | `/v1/papers/{paper_id}/content` | Path `paper_id`, optional `space_id`, `limit` 1 to 500 | Paper and ordered chunks | 404, 422 |
+| GET | `/v1/papers/{paper_id}/file` | Path `paper_id` | Private uploaded PDF, no-store | 401, 404 |
 | GET | `/v1/papers/{paper_id}/status` | Path `paper_id` | `{ paper_id, status }` | 404, 422 |
 | POST | `/v1/spaces/{space_id}/chat` | `ChatRequest { question }` | `AnsweredTurn` | 404, 422, LLM degraded as low-confidence result |
 | GET | `/v1/turns/{turn_id}/verification` | Path `turn_id` | Verification iterations | 422 |

@@ -11,6 +11,7 @@ import { Markdown } from "./markdown";
 import { LongOperation } from "./long-operation";
 import { ConfidenceBadge } from "./confidence-badge";
 import { SharePreview, type ShareItem } from "./share-preview";
+import { PdfUpload } from "./pdf-upload";
 
 type Tab = "chat" | "library" | "compare" | "notes";
 type ReaderTarget = { paperId: string; noteId?: string };
@@ -273,6 +274,7 @@ function LibraryPanel({ spaceId, pins, refreshSpace, openReader }: { spaceId: st
     (paper.title && pinnedKeys.has(paper.title.toLowerCase()))
   );
   return <section className="space-y-5"><PanelHeader eyebrow="Discovery" title="Search and pin papers" text="Query scholarly sources, inspect source health, then attach papers to this space." />
+    <PdfUpload spaceId={spaceId} refreshSpace={refreshSpace} openReader={openReader} />
     <form className="panel flex flex-col gap-3 p-4" onSubmit={(event) => void search(event)}>
       <div className="flex flex-col gap-3 sm:flex-row"><input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="#ml retrieval augmented generation" list="domain-tag-suggestions" /><button className="btn btn-primary" disabled={loading}>{loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}Search</button></div>
       <div className="flex flex-wrap items-center gap-3 text-sm"><label className="inline-flex items-center gap-2 text-muted"><input type="checkbox" checked={includeWeb} onChange={(e) => setIncludeWeb(e.target.checked)} />Include web results</label>{query.trim() ? <a className="inline-flex items-center gap-1 text-indigo-deep hover:underline" href={scholarUrl(query)} target="_blank" rel="noreferrer"><GraduationCap className="h-4 w-4" />Open in Google Scholar</a> : null}</div>
@@ -424,17 +426,17 @@ function PaperReader({ spaceId, target, onClose }: { spaceId: string; target: Re
     await loadAnnotations();
   }
 
-  const external = content?.paper.url || content?.paper.pdf_url;
+  const external = content?.paper.local_pdf_available ? api.uploadedFileUrl(target.paperId) : content?.paper.url || content?.paper.pdf_url;
   return <div className="fixed inset-0 z-50 bg-ink/25 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Paper preview" onMouseUp={captureSelection} onKeyUp={captureSelection}>
     <aside className="ml-auto flex h-full w-full max-w-4xl flex-col border-l border-line bg-paper shadow-soft">
       <header className="border-b border-line bg-white/80 p-5 backdrop-blur">
         <div className="flex items-start justify-between gap-4"><div><p className="eyebrow mb-2">Paper preview</p><h2 className="font-serif text-3xl leading-tight">{content?.paper.title ?? "Loading paper"}</h2>{content ? <p className="mt-2 text-sm text-muted">{content.paper.authors.join(", ") || content.paper.venue || "Unknown authors"} {content.paper.year ? `· ${content.paper.year}` : ""}</p> : null}</div><button className="btn h-10 w-10 p-0" onClick={onClose} aria-label="Close paper preview"><X className="h-4 w-4" /></button></div>
-        {content ? <div className="mt-3 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-indigo-soft px-2 py-1 text-indigo-deep">{content.paper.source ?? "paper"}</span><span className="rounded-full bg-linen px-2 py-1 text-muted">{content.paper.ingest_status ?? "UNKNOWN"}</span>{external ? <a className="rounded-full bg-white px-2 py-1 text-indigo-deep hover:underline" href={external} target="_blank" rel="noreferrer">External link</a> : null}</div> : null}
+        {content ? <div className="mt-3 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-indigo-soft px-2 py-1 text-indigo-deep">{content.paper.source ?? "paper"}</span><span className="rounded-full bg-linen px-2 py-1 text-muted">{content.paper.ingest_status ?? "UNKNOWN"}</span>{external ? <a className="rounded-full bg-white px-2 py-1 text-indigo-deep hover:underline" href={external} target="_blank" rel="noreferrer">{content.paper.local_pdf_available ? "Open original PDF" : "External link"}</a> : null}</div> : null}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-10">
         {error ? <p className="rounded-2xl bg-rose/10 p-4 text-rose">{error}</p> : null}
         {!content && !error ? <div className="skeleton h-96" /> : null}
-        {content ? <div className="mx-auto max-w-3xl space-y-8">{content.chunks.map((chunk) => <ReaderChunk key={chunk.chunk_id} chunk={chunk} annotations={annotations.filter((note) => note.chunk_id === chunk.chunk_id)} onOpen={setActive} />)}</div> : null}
+        {content ? <div className="mx-auto max-w-3xl space-y-8">{content.chunks.length === 0 ? <p className="rounded-2xl border border-amber/30 bg-amber/10 p-4 text-sm text-ink">No extractable text is available for citations. {content.paper.local_pdf_available ? "Open the original PDF above; scanned pages need OCR before they can be cited." : "Try an accessible PDF or abstract."}</p> : null}{content.chunks.map((chunk) => <ReaderChunk key={chunk.chunk_id} chunk={chunk} annotations={annotations.filter((note) => note.chunk_id === chunk.chunk_id)} onOpen={setActive} />)}</div> : null}
       </div>
       {selection ? <div className="fixed z-[60] w-72 -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-card" style={{ left: selection.x, top: Math.max(selection.y - 12, 12) }}><p className="mb-2 line-clamp-2 text-xs text-muted">“{selection.quote}”</p><div className="flex gap-2"><button className="btn btn-primary h-9 px-3" onClick={() => void saveAnchor("")}>Highlight</button><button className="btn h-9 px-3" onClick={() => setDraft((value) => value || " ")}>Add note</button></div>{draft ? <div className="mt-2"><textarea className="input min-h-24" value={draft.trimStart()} onChange={(e) => setDraft(e.target.value)} placeholder="Attach a note" /><button className="btn btn-primary mt-2 h-9 px-3" onClick={() => void saveAnchor(draft.trim())}>Save</button></div> : null}</div> : null}
       {active ? <AnnotationCard note={active} onClose={() => setActive(null)} onDelete={async () => { await api.deleteNote(active.id); setActive(null); await loadAnnotations(); }} onSave={async (value) => { const updated = await api.updateNote(active.id, value); setActive(updated); await loadAnnotations(); }} /> : null}

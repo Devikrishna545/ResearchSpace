@@ -1,11 +1,13 @@
-﻿from functools import lru_cache
+﻿import os
+from functools import lru_cache
 from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config=SettingsConfigDict(env_file='.env',env_file_encoding='utf-8',extra='ignore')
-    app_name:str='Research Assistant'; app_env:str='development'
+    app_name:str='R.Space'; app_env:str='development'
     database_url:str='sqlite+aiosqlite:///./data/dev.db'
+    upload_dir:Path=Field(default_factory=lambda: Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local'/'share')/'R.Space'/'uploads')
     qdrant_url:str|None='http://localhost:6333'; redis_url:str|None='redis://localhost:6379/0'; grobid_url:str|None='http://localhost:8070'
     ollama_base_url:str='http://localhost:11434'; ollama_keep_alive:str='10m'; ollama_timeout_s:float=15.0; ollama_num_ctx:int=8192
     ollama_model_small:str='llama3.2:3b'; ollama_model_medium:str='llama3.1:8b'; ollama_model_large:str='llama3.1:8b'; ollama_model_verify:str='llama3.1:8b'; ollama_model_embed:str='nomic-embed-text'

@@ -1,6 +1,6 @@
-﻿# Research Assistant
+﻿# R.Space
 
-Research Assistant is a local-first, privacy-preserving research workspace for finding scholarly sources, pinning them into persistent research spaces, ingesting their text into local embeddings, and asking citation-verified questions against that evidence. The implemented application combines multi-source academic discovery, optional web capture, a paper reader with annotations, memory, comparison reports, and a hand-written peer-review verification loop that makes every grounded answer auditable.
+R.Space is a local-first, privacy-preserving research workspace for finding scholarly sources, pinning them into persistent research spaces, ingesting their text into local embeddings, and asking citation-verified questions against that evidence. The repository retains its existing folder and Python package names; only the product-facing name changed. The implemented application combines multi-source academic discovery, optional web capture, a paper reader with annotations, memory, comparison reports, and a hand-written peer-review verification loop that makes every grounded answer auditable.
 
 ## Key features implemented
 
@@ -9,6 +9,7 @@ Research Assistant is a local-first, privacy-preserving research workspace for f
 - Optional web search via DuckDuckGo Lite by default, with Brave, Tavily, and SearxNG provider hooks.
 - Google Scholar deep links in the UI. The backend deliberately does not fetch Google Scholar.
 - Paper pinning, PDF or abstract ingestion, page-aware chunking, local Ollama embeddings, and persistent chunk rows.
+- Owner-scoped local PDF uploads from the Library, with a 30 MiB limit, content-hash deduplication, authenticated original-PDF access and honest OCR-needed status for scans. Uploaded files stay outside the repository.
 - Hybrid retrieval with dense vector search, sparse keyword search, RRF fusion, heuristic reranking, MMR diversification, and context budgeting.
 - Phase 3 peer-review verification loop with draft generation, reviewer verdicts, policy routing, best-effort finalization, abstention, and visible verification trail.
 - Compare and gap analysis over pinned papers, backed by paper profiles and the same verification loop.
@@ -39,6 +40,14 @@ contact email, not an OpenAlex-only consent address.
 | Compare | `![Compare screenshot](docs/images/compare-placeholder.png)` | Matrix, commonalities, contradictions, gaps, and confidence. |
 
 The image paths are placeholders only. No screenshot files are included.
+
+To add a paper unavailable through public source links, use **Library → Upload
+your PDF** for a copy you already have. The app does not fetch from Google
+Scholar or bypass publisher access controls; the existing Google Scholar link
+only opens its website. Select or drop a PDF (up to 30 MiB) and optionally
+override its title. Text PDFs are indexed page by page for the reader and
+citations. Scanned/image-only PDFs are saved but show `DEGRADED` until OCR is
+performed elsewhere and a readable file is uploaded.
 
 ## Quickstart on Windows PowerShell
 
@@ -212,6 +221,7 @@ Place backend values in `backend\.env`.
 | `WEB_SEARCH_PROVIDER` | Web provider. | `duckduckgo`; alternatives: `brave`, `tavily`, `searxng`. |
 | `BRAVE_API_KEY`, `TAVILY_API_KEY`, `SEARXNG_URL` | Provider-specific web search settings. | Optional. |
 | `SOURCE_TIMEOUT_S` | Hard per-source discovery deadline; network read timeout is shorter. | `12.0`. |
+| `UPLOAD_DIR` | Private per-owner PDF storage outside the repository; reject paths inside the source tree. | `%LOCALAPPDATA%\R.Space\uploads` on Windows. |
 | `SOURCE_CACHE_TTL_S` | In-process lifetime for successful scholarly/web source results. | `900` (15 minutes). |
 | `SOURCE_CACHE_MAX_ENTRIES`, `SOURCE_CACHE_MAX_BYTES` | Maximum entries and bytes retained in the process; oversized responses bypass the cache. | `256` and `33554432` (32 MiB). |
 | `RANKING_RECENCY_WEIGHT` | Optional capped recency tie signal, audited on landmark queries; requires a separate recent-intent evaluation before enabling. | `0.0` (off). |

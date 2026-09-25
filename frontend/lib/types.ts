@@ -32,7 +32,7 @@ export interface ComparisonReport extends ComparisonSummary { matrix?: Compariso
 export interface Note { id: string; space_id?: string; paper_id?: string | null; content: string; source?: string | null; chunk_id?: string | null; anchor_quote?: string | null; anchor_start?: number | null; anchor_end?: number | null; color?: string | null; created_at?: string; updated_at?: string }
 export interface NoteCreate { paper_id?: string | null; content: string; chunk_id?: string | null; anchor_quote?: string | null; anchor_start?: number | null; anchor_end?: number | null; color?: string | null }
 export interface PaperContentChunk { chunk_id: string; ordinal: number; section?: string | null; page?: number | null; text: string }
-export interface PaperContentMeta { id: string; title: string; authors: string[]; year?: number | null; venue?: string | null; doi?: string | null; arxiv_id?: string | null; source?: string | null; url?: string | null; pdf_url?: string | null; ingest_status?: string | null }
+export interface PaperContentMeta { id: string; title: string; authors: string[]; year?: number | null; venue?: string | null; doi?: string | null; arxiv_id?: string | null; source?: string | null; url?: string | null; pdf_url?: string | null; local_pdf_available?: boolean; ingest_status?: string | null }
 export interface PaperContent { paper: PaperContentMeta; chunks: PaperContentChunk[] }
 export interface Memory { space_id?: string; rolling_summary?: string | null; findings?: string[]; open_questions?: string[]; updated_at?: string | null }
 export interface ContentHit { type: "turn" | "note" | string; id: string; snippet: string; created_at?: string | null }

@@ -5,8 +5,8 @@ import { themeBootstrapScript } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Research Assistant",
-  description: "Local-first multi-agent research workspace"
+  title: "R.Space",
+  description: "A local-first space for grounded research"
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

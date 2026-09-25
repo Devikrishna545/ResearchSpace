@@ -1,5 +1,9 @@
 ﻿# 10. High Level Design
 
+The product is now **R.Space** (formerly Research Assistant). This document
+preserves the original design context; repository and Python package names
+remain unchanged.
+
 ## Table of contents
 
 1. Problem statement
@@ -24,7 +28,7 @@ Researchers need a way to discover papers, save the relevant ones, read and anno
 ### 2.1 Goals
 
 - Support scholarly discovery across multiple public sources. Related requirements: FR-1.1, FR-1.2, FR-1.3, FR-1.8, FR-1.9.
-- Let users pin papers and web captures into persistent research spaces. Related requirements: FR-2.
+- Let users pin papers, their own PDFs, and web captures into persistent research spaces. Related requirements: FR-2.
 - Provide grounded Q&A with citations and a visible verification trail. Related requirements: FR-3 and LC-1 through LC-12.
 - Provide compare and gap analysis over selected pinned papers. Related requirements: FR-4.
 - Provide notes, auto notes, anchored annotations, memory, and content search. Related requirements: FR-5 and FR-6.
@@ -46,7 +50,7 @@ Researchers need a way to discover papers, save the relevant ones, read and anno
 | Area | Implemented status |
 |---|---|
 | FR-1 Discovery | Implemented through adapters for arXiv, OpenAlex, Crossref, PubMed, Semantic Scholar, CORE, and optional web. Domain tags bias routing and ranking. |
-| FR-2 Paper ingestion | Implemented for pinned records, PDFs, abstracts, and web captures. Chunks are persisted with embeddings in SQLite and loaded into an in-memory vector store. |
+| FR-2 Paper ingestion | Implemented for pinned records, locally uploaded PDFs, abstracts, and web captures. Uploaded originals live in private per-owner storage outside the repository; chunks are persisted with embeddings in SQLite and loaded into an in-memory vector store. Image-only PDFs remain explicitly degraded until OCR. |
 | FR-3 Grounded Q&A | Implemented through `QAOrchestrator`, `HybridRetriever`, `AnswerAgent`, `PeerReviewerAgent`, and `VerificationLoopDriver`. |
 | FR-4 Compare and gap | Implemented through paper profiles, compare and gap agents, cached `comparison_reports`, and verification of conclusions. |
 | FR-5 Notes | Implemented for manual notes, auto notes, anchored highlights, reader annotations, CRUD, and note context augmentation. |

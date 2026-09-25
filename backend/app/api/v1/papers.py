@@ -1,4 +1,5 @@
-from fastapi import APIRouter,HTTPException,Query
+from fastapi import APIRouter,File,Form,HTTPException,Query,UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from app.core.dependencies import SessionLocal
 from app.models.chunk import Chunk
@@ -8,13 +9,18 @@ from app.models.research_space import ResearchSpace
 from app.schemas.paper import RawPaperRecord
 from app.schemas.web_capture import WebCaptureRequest
 from app.services.paper_service import PaperService
+from app.services.pdf_upload import PdfUploadService, uploaded_pdf_path
 router=APIRouter(); _service=PaperService()
+_upload_service=PdfUploadService()
 @router.post('/spaces/{space_id}/papers')
 async def pin_paper(space_id:str,body:RawPaperRecord):
     async with SessionLocal() as session:
         if not await session.scalar(select(ResearchSpace.id).where(ResearchSpace.id==space_id).limit(1)):
             raise HTTPException(status_code=404,detail='space not found')
     return await _service.pin_and_ingest(space_id,body)
+@router.post('/spaces/{space_id}/papers/upload')
+async def upload_pdf(space_id:str,file:UploadFile=File(...),title:str|None=Form(None)):
+    return await _upload_service.ingest(space_id,file,title)
 @router.post('/spaces/{space_id}/web-captures')
 async def capture_web(space_id:str,body:WebCaptureRequest):
     async with SessionLocal() as session:
@@ -55,10 +61,22 @@ async def paper_content(paper_id:str,space_id:str|None=None,limit:int=Query(200,
             'source': paper.source,
             'url': raw.get('url') or raw.get('landing_url') or raw.get('source_url'),
             'pdf_url': paper.pdf_url,
+            'local_pdf_available': uploaded_pdf_path(paper_id).is_file() and not uploaded_pdf_path(paper_id).is_symlink(),
             'ingest_status': paper.ingest_status,
         },
         'chunks': [{'chunk_id': row.id, 'ordinal': row.ordinal, 'section': row.section, 'page': row.page, 'text': row.text} for row in rows],
     }
+@router.get('/papers/{paper_id}/file')
+async def uploaded_pdf(paper_id:str):
+    async with SessionLocal() as session:
+        paper=await session.get(Paper,paper_id)
+    if not paper:
+        raise HTTPException(404,'paper not found')
+    path=uploaded_pdf_path(paper_id)
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404,'uploaded PDF not found')
+    return FileResponse(path,media_type='application/pdf',filename=f'{paper.title}.pdf',
+                        content_disposition_type='inline',headers={'Cache-Control':'private, no-store'})
 @router.get('/papers/{paper_id}/status')
 async def paper_status(paper_id:str):
     async with SessionLocal() as session:

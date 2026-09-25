@@ -14,6 +14,7 @@ from app.services.ingest_store import rehydrate_from_db
 from app.llm.ollama_client import close_shared_ollama_client
 from app.sources.http_client import close_shared_source_client
 from app.sources.result_cache import clear_shared_source_result_cache
+from app.core.upload_limit import UploadBodyLimitMiddleware
 @asynccontextmanager
 async def lifespan(app:FastAPI):
     configure_logging()
@@ -42,6 +43,7 @@ async def lifespan(app:FastAPI):
 def create_app()->FastAPI:
     settings=get_settings()
     app=FastAPI(title=settings.app_name,version='0.1.0',lifespan=lifespan)
+    app.add_middleware(UploadBodyLimitMiddleware)
     # The browser UI is served from a different origin (Next.js dev server), so the
     # API must answer preflight requests. Origins stay configurable and explicit.
     app.add_middleware(

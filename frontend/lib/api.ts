@@ -25,6 +25,45 @@ export class ApiError extends Error {
   }
 }
 
+export function uploadPaper(spaceId: string, file: File, title: string, onProgress: (percent: number) => void): Promise<IngestJob> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/v1/spaces/${encodeURIComponent(spaceId)}/papers/upload`);
+    xhr.withCredentials = true;
+    if (csrfToken) xhr.setRequestHeader("X-CSRF-Token", csrfToken);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onerror = () => reject(new ApiError("Backend unreachable. Confirm FastAPI is running on port 8321.", 0));
+    xhr.onload = () => {
+      let data: { detail?: string; status?: string; paper_id?: string };
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        reject(new ApiError("Upload returned an invalid response.", xhr.status));
+        return;
+      }
+      if (!data || typeof data !== "object") {
+        reject(new ApiError("Upload returned an invalid response.", xhr.status));
+        return;
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        if (xhr.status === 401) {
+          setCsrfToken(null);
+          window.dispatchEvent(new Event("research-auth-expired"));
+        }
+        reject(new ApiError(typeof data.detail === "string" ? data.detail : "PDF upload failed.", xhr.status, data));
+        return;
+      }
+      resolve(data as IngestJob);
+    };
+    const body = new FormData();
+    body.append("file", file);
+    if (title.trim()) body.append("title", title.trim());
+    xhr.send(body);
+  });
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -95,6 +134,8 @@ export const api = {
   domainTags: () => request<DomainTag[]>("/v1/search/tags"),
   search: (id: string, query: string, include_web = false) => request<SearchResponse>(`/v1/spaces/${enc(id)}/search`, { method: "POST", body: JSON.stringify({ query, include_web }) }),
   pinPaper: (id: string, paper: RawPaperRecord) => request<IngestJob>(`/v1/spaces/${enc(id)}/papers`, { method: "POST", body: JSON.stringify({ ...paper, raw_payload: paper.raw_payload && typeof paper.raw_payload === "object" ? paper.raw_payload : {} }) }),
+  uploadPaper,
+  uploadedFileUrl: (paperId: string) => `${API_BASE}/v1/papers/${enc(paperId)}/file`,
   captureWeb: (id: string, url: string, title?: string | null, content?: string | null) => request<IngestJob>(`/v1/spaces/${enc(id)}/web-captures`, { method: "POST", body: JSON.stringify({ url, title, content }) }),
   paperStatus: (paperId: string) => request<PaperStatus>(`/v1/papers/${enc(paperId)}/status`),
   unpinPaper: (id: string, paperId: string) => request<JsonValue>(`/v1/spaces/${enc(id)}/papers/${enc(paperId)}`, { method: "DELETE" }),
