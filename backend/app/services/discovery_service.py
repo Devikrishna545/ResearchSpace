@@ -1,5 +1,6 @@
 from app.agents.query_planner import QueryPlanner
 from app.agents.ranking_agent import RankingAgent
+from app.core.config import get_settings
 from app.schemas.search import RankedPaperList, SearchQuery
 from app.sources.deduplicator import Deduplicator
 from app.sources.normalizer import Normalizer
@@ -11,7 +12,10 @@ class DiscoveryService:
         self.planner = planner or QueryPlanner()
         self.normalizer = normalizer or Normalizer()
         self.deduplicator = deduplicator or Deduplicator()
-        self.ranking = ranking or RankingAgent()
+        self.ranking = ranking or RankingAgent(
+            recency_weight=get_settings().ranking_recency_weight,
+            remove_stopwords=get_settings().ranking_remove_stopwords,
+        )
 
     async def discover(self, topic, filters=None):
         if isinstance(topic, SearchQuery):
