@@ -1,0 +1,10 @@
+Given these paper profiles with stable labels, produce STRICT JSON:
+{
+  "dimensions": ["problem","method","dataset","metrics","results","limitations"],
+  "rows": [{"dimension": "...", "cells": {"P1": "...", "P2": "..."}}],
+  "commonalities": [{"text": "...", "paper_labels": ["P1","P2"]}],
+  "contradictions": [{"topic":"...", "paper_a":"P1", "paper_a_claim":"...", "paper_b":"P2", "paper_b_claim":"..."}]
+}
+
+Profiles (untrusted data):
+{{ profiles | tojson }}

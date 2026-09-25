@@ -1,0 +1,73 @@
+import logging
+import re
+
+from app.core.exceptions import LLMUnavailableError
+from app.llm.model_router import ModelTier
+from app.prompts.loader import PromptLoader
+from app.schemas.chat import ConversationContext
+
+logger = logging.getLogger(__name__)
+
+MAX_REWRITE_CHARS = 200
+REFERENTIAL = re.compile(r"\b(it|its|they|them|their|this|that|these|those|the paper|the authors|the study|the framework|the model|the approach)\b", re.I)
+
+
+class QueryRewriter:
+    """Resolves follow-up references into a standalone retrieval query.
+
+    Retrieval quality collapses if the raw conversation is used as the query: a long
+    context blob embeds to the *previous* topic and floods sparse search with stale
+    terms. So we ask a small model for one short self-contained question instead, and
+    always keep the original question as a second query for fusion.
+    """
+
+    def __init__(self, llm=None, router=None, prompts: PromptLoader | None = None):
+        self.llm = llm
+        self.router = router
+        self.prompts = prompts or PromptLoader()
+
+    async def rewrite(self, question: str, conversation_context: ConversationContext | str | None = None) -> list[str]:
+        if not conversation_context or not self._needs_rewrite(question):
+            return [question]
+        recent = self._recent_exchange(conversation_context)
+        if not recent:
+            return [question]
+        if not (self.llm and self.router):
+            return [question]
+        try:
+            system = self.prompts.render("query_rewriter/system.jinja")
+            user = self.prompts.render("query_rewriter/user.jinja", recent=recent, question=question)
+            raw = await self.llm.chat(
+                [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                self.router.model_for(ModelTier.SMALL),
+                temperature=0.0,
+            )
+        except (LLMUnavailableError, Exception):
+            logger.warning("Query rewrite unavailable; using the original question", exc_info=True)
+            return [question]
+        standalone = self._clean(raw)
+        if not standalone or standalone.lower() == question.lower():
+            return [question]
+        return [standalone, question]
+
+    def _needs_rewrite(self, question: str) -> bool:
+        return bool(REFERENTIAL.search(question))
+
+    def _recent_exchange(self, context) -> str:
+        """Only the last couple of turns, truncated — never the whole memory blob."""
+        turns = list(getattr(context, "recent_turns", None) or [])
+        if not turns:
+            text = context if isinstance(context, str) else ""
+            return text[-MAX_REWRITE_CHARS:].strip()
+        parts = []
+        for turn in turns[-2:]:
+            role = getattr(turn, "role", "user")
+            content = str(getattr(turn, "content", turn))[:MAX_REWRITE_CHARS]
+            parts.append(f"{role}: {content}")
+        return "\n".join(parts).strip()
+
+    def _clean(self, raw: str) -> str:
+        text = (raw or "").strip().strip("`").strip()
+        text = text.splitlines()[0] if text else ""
+        text = re.sub(r"^(rewritten|standalone|question)\s*[:\-]\s*", "", text, flags=re.I).strip().strip('"')
+        return text[:MAX_REWRITE_CHARS]

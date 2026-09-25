@@ -1,0 +1,33 @@
+﻿from functools import lru_cache
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+class Settings(BaseSettings):
+    model_config=SettingsConfigDict(env_file='.env',env_file_encoding='utf-8',extra='ignore')
+    app_name:str='Research Assistant'; app_env:str='development'
+    database_url:str='sqlite+aiosqlite:///./data/dev.db'
+    qdrant_url:str|None='http://localhost:6333'; redis_url:str|None='redis://localhost:6379/0'; grobid_url:str|None='http://localhost:8070'
+    ollama_base_url:str='http://localhost:11434'; ollama_keep_alive:str='10m'; ollama_timeout_s:float=15.0; ollama_num_ctx:int=8192
+    ollama_model_small:str='llama3.2:3b'; ollama_model_medium:str='llama3.1:8b'; ollama_model_large:str='llama3.1:8b'; ollama_model_verify:str='llama3.1:8b'; ollama_model_embed:str='nomic-embed-text'
+    loop_max_iterations:int=Field(default=3,ge=1,le=5); loop_wall_clock_cap_ms:int=Field(default=20000,ge=1000); loop_acceptance_threshold:float=Field(default=0.90,ge=0,le=1)
+    compare_timeout_s:float=Field(default=180.0,ge=1.0)
+    semantic_scholar_api_key:str|None=None; core_api_key:str|None=None; pubmed_api_key:str|None=None; unpaywall_email:str|None=None
+    web_search_provider:str='duckduckgo'; brave_api_key:str|None=None; tavily_api_key:str|None=None; searxng_url:str|None=None
+    source_user_agent:str='research-assistant/0.1'
+    source_contact_email:str|None=None
+    source_timeout_s:float=Field(default=12.0,gt=0)
+    cors_allow_origins:list[str]=['http://localhost:3000','http://127.0.0.1:3000']
+    cookie_secure:bool=False
+    linkedin_client_id:str|None=None
+    linkedin_client_secret:str|None=None
+    linkedin_redirect_uri:str|None=None
+    linkedin_token_key:str|None=None
+    linkedin_member_social_enabled:bool=False
+    linkedin_api_version:str='202609'
+@lru_cache
+def get_settings()->Settings:
+    settings=Settings()
+    # Ensure the local sqlite data directory exists for the dev fallback DB.
+    if settings.database_url.startswith('sqlite'):
+        Path('./data').mkdir(parents=True, exist_ok=True)
+    return settings

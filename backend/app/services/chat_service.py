@@ -1,0 +1,97 @@
+import asyncio
+import logging
+from uuid import uuid4
+
+from app.core.dependencies import SessionLocal
+from app.core.ownership import ensure_space_owned
+from app.models.citation import Citation
+from app.models.turn import Turn
+from app.models.verification_iteration import VerificationIteration
+from app.agents.answer_agent import AnswerAgent
+from app.agents.memory_agent import MemoryAgent
+from app.agents.peer_reviewer_agent import PeerReviewerAgent
+from app.agents.refinement_controller import RefinementController
+from app.llm.model_router import ModelRouter
+from app.llm.ollama_client import get_ollama_client
+from app.utils.retry import retry_sqlite_locked
+from app.retrieval.hybrid_retriever import HybridRetriever
+from app.retrieval.query_rewriter import QueryRewriter
+from app.retrieval.sparse_search import SparseSearch
+from app.services import ingest_store
+from app.services.memory_service import MemoryService
+from app.services.note_service import NoteService
+from app.verification.loop import VerificationLoopDriver
+from app.verification.policies import LoopPolicies
+
+logger = logging.getLogger(__name__)
+
+
+class NotesAwareRetriever:
+    def __init__(self, inner, note_service: NoteService):
+        self.inner = inner
+        self.note_service = note_service
+
+    async def retrieve(self, space_id: str, question: str, scope=None, extra_queries=None):
+        try:
+            evidence = await self.inner.retrieve(space_id, question, scope=scope, extra_queries=extra_queries)
+        except TypeError:
+            evidence = await self.inner.retrieve(space_id, question, extra_queries=extra_queries)
+        try:
+            # Append a small number of note chunks after paper evidence so notes enrich
+            # Q&A context without crowding out the verification loop's paper evidence.
+            return await self.note_service.augment_evidence_with_notes(space_id, " ".join([question] + list(extra_queries or [])), evidence)
+        except Exception:
+            logger.warning("Note context augmentation failed", exc_info=True)
+            return evidence
+
+
+class QAOrchestrator:
+    def __init__(self,settings,retriever=None):
+        self.settings=settings
+        policies=LoopPolicies(settings.loop_max_iterations,settings.loop_wall_clock_cap_ms,settings.loop_acceptance_threshold)
+        self._retriever=retriever
+        self._policies=policies
+    def _build_retriever(self,space_id):
+        if self._retriever: return self._retriever
+        llm=get_ollama_client()
+        async def embed(texts): return await llm.embed(texts,self.settings.ollama_model_embed)
+        return HybridRetriever(dense=ingest_store.vector_store,sparse=SparseSearch(ingest_store.get_chunks(space_id)),embedder=embed)
+    async def answer(self,space_id,question):
+        async with SessionLocal() as session:
+            await ensure_space_owned(session, space_id)
+        llm=get_ollama_client(); router=ModelRouter(self.settings)
+        # Keep service modules on the same SessionLocal object so test fixtures and
+        # app startup wiring share one database/session factory.
+        from app.services import memory_service as memory_module, note_service as note_module
+        memory_module.SessionLocal = SessionLocal
+        note_module.SessionLocal = SessionLocal
+        memory = MemoryService(agent=MemoryAgent(llm=llm, router=router), settings=None)
+        note_service = NoteService()
+        context = await memory.get_context(space_id, budget_tokens=800)
+        # Use rolling memory for query rewriting only. The answer prompt stays strictly
+        # evidence-grounded to preserve the verification/citation contract.
+        rewritten = await QueryRewriter(llm=llm, router=router).rewrite(question, context)
+        extra_queries = [q for q in rewritten if q != question]
+        from app.verification.trail_store import trail
+        retriever = NotesAwareRetriever(self._build_retriever(space_id), note_service)
+        driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail)
+        result=await driver.run(space_id,question,extra_queries=extra_queries)
+        async def write_turn():
+            async with SessionLocal() as session:
+                async with session.begin():
+                    await ensure_space_owned(session, space_id)
+                    session.add(Turn(id=str(uuid4()),space_id=space_id,role='user',content=question))
+                    session.add(Turn(id=result.turn_id,space_id=space_id,role='assistant',content=result.answer))
+                    await session.flush()
+                    for i,citation in enumerate(result.citations):
+                        # Note-derived evidence has virtual chunk ids and no row in chunks;
+                        # keep it in the response but do not violate the citations FK.
+                        if citation.chunk_id and not citation.chunk_id.startswith('note-'):
+                            session.add(Citation(id=str(uuid4()),turn_id=result.turn_id,chunk_id=citation.chunk_id,paper_id=citation.paper_id,section=citation.section,page=citation.page,quote=citation.quote,claim_text=citation.quote,ordinal=i))
+                    for t in result.verification_traces:
+                        session.add(VerificationIteration(id=str(uuid4()),turn_id=result.turn_id,iteration=t.iteration,draft_text=t.draft_text,verdict=t.verdict.verdict.value,overall_score=t.verdict.overall_score,claim_findings=[c.model_dump(mode='json') for c in t.verdict.claims],missing_evidence_queries=t.verdict.missing_evidence_queries,action_taken=t.action_taken.value,latency_ms=t.latency_ms,model_used=t.model_used))
+        await retry_sqlite_locked(write_turn)
+        task = asyncio.create_task(memory.on_turn_complete(space_id, None))
+        task.add_done_callback(lambda t: logger.warning("Memory background update failed", exc_info=t.exception()) if t.exception() else None)
+        return result
+
