@@ -11,7 +11,7 @@ QUERY_STOPWORDS = frozenset({
 
 
 class RankingAgent:
-    def __init__(self, recency_weight: float = 0.0, remove_stopwords: bool = True):
+    def __init__(self, recency_weight: float = 0.0, remove_stopwords: bool = False):
         if not 0 <= recency_weight <= 0.06:
             raise ValueError("recency_weight must be between 0 and 0.06")
         self.recency_weight = recency_weight

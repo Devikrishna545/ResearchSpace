@@ -169,7 +169,7 @@ def cached(queries: list[dict], digest: str, cache: Path) -> tuple[list[dict], d
     return fixtures, manifest
 
 
-async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year: int, recency_weight: float = 0.0, remove_stopwords: bool = True) -> dict:
+async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year: int, recency_weight: float = 0.0, remove_stopwords: bool = False) -> dict:
     details = []
     ranker = RankingAgent(recency_weight=recency_weight, remove_stopwords=remove_stopwords)
     ranker.reference_year = reference_year
@@ -262,7 +262,7 @@ async def main() -> None:
     parser.add_argument("--report", type=Path, help="Write metadata-only metrics; never stores contact or candidate abstracts")
     parser.add_argument("--compare-to", type=Path, help="Compare only on identical cached candidates")
     parser.add_argument("--recency-weight", type=float, default=0.0, help="Opt-in recency signal; default 0 after landmark-only audit")
-    parser.add_argument("--keep-stopwords", action="store_true", help="Reproduce the original unfiltered query denominator")
+    parser.add_argument("--remove-stopwords", action="store_true", help="Opt in to audited common-query-word filtering")
     args = parser.parse_args()
     if args.per_source_limit < 20 or args.delay < 0:
         parser.error("Use at least 20 candidates per source and a non-negative API pause")
@@ -293,7 +293,7 @@ async def main() -> None:
         await close_shared_source_client()
     report = await evaluate(
         fixtures, digest, "cached" if args.mode != "live" else "live",
-        reference_year, recency_weight=args.recency_weight, remove_stopwords=not args.keep_stopwords,
+        reference_year, recency_weight=args.recency_weight, remove_stopwords=args.remove_stopwords,
     )
     baseline = json.loads(args.compare_to.read_text(encoding="utf-8")) if args.compare_to else None
     display(report, baseline)

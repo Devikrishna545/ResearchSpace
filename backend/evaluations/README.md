@@ -104,3 +104,31 @@ protects against accidentally introducing a zero-field penalty, and
 `reports\abstract-availability.json` records exact frozen-baseline metric
 parity. A future metadata-fairness study would need independent relevance
 labels rather than a new weight tuned on these landmark queries.
+
+### Stopword audit and cumulative default
+
+`reports\stopwords.json` tests removal of 22 ordinary English function words
+from the query overlap denominator. An all-stopword query keeps its original
+terms. Relative to the **corrected baseline with recency disabled**, this
+variant moves `descriptive-reasoning` from rank 20 to 25. Recall@20 drops
+from 0.417 to 0.375; present-only recall@20 drops from 1.0 to 0.9. There is
+no measured benefit on the other nine present targets. Its implementation
+is retained for audit behind `RANKING_REMOVE_STOPWORDS=false` by default,
+without changing the word list to fit these 24 targets.
+
+| Frozen run | Absent / 24 | Recall@10 | Recall@20 | MRR | Present-only recall@10 | Present-only recall@20 | Present-only MRR | Mean present rank |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Corrected baseline | 14 | 0.375 | 0.417 | 0.319 | 0.900 | 1.000 | 0.765 | 3.900 |
+| Recency opt-in alone | 14 | 0.375 | 0.375 | 0.265 | 0.900 | 0.900 | 0.637 | 4.600 |
+| Abstract audit (no score change) | 14 | 0.375 | 0.417 | 0.319 | 0.900 | 1.000 | 0.765 | 3.900 |
+| Stopwords opt-in alone | 14 | 0.375 | 0.375 | 0.318 | 0.900 | 0.900 | 0.764 | 4.400 |
+| Cumulative **enabled** steps (none) | 14 | 0.375 | 0.417 | 0.319 | 0.900 | 1.000 | 0.765 | 3.900 |
+
+`reports\step-comparison.json` contains all 24 target-presence flags and
+rank-before/rank-after values for **each** step; this table is not calculated
+from changing candidate sets. No tested scoring change individually helped,
+so the cumulative default in `reports\cumulative.json` intentionally equals
+the baseline. In particular, all eight vocabulary-mismatch targets are
+missing from the candidates. Semantic reranking alone would recover none of
+them. Query expansion or better candidate retrieval is a higher-value
+future hypothesis, not implemented or benchmark-tuned on this branch.

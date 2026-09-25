@@ -45,9 +45,9 @@ async def test_missing_abstract_has_no_zero_field_penalty():
 
 async def test_common_query_words_do_not_dilute_content_overlap():
     paper = Paper(title="Patient records")
-    ranker = RankingAgent()
+    ranker = RankingAgent(remove_stopwords=True)
     filtered = (await ranker.rank([paper], "the use of patient records"))[0]
-    original = (await RankingAgent(remove_stopwords=False).rank([paper], "the use of patient records"))[0]
+    original = (await RankingAgent().rank([paper], "the use of patient records"))[0]
     assert filtered.score == pytest.approx(2 / 3)
     assert original.score == pytest.approx(2 / 5)
     assert "ignored 2 common query words" in filtered.rank_explanation
@@ -55,6 +55,6 @@ async def test_common_query_words_do_not_dilute_content_overlap():
 
 
 async def test_all_common_words_keep_a_nonempty_query():
-    result = (await RankingAgent().rank([Paper(title="the patient")], "the and of"))[0]
+    result = (await RankingAgent(remove_stopwords=True).rank([Paper(title="the patient")], "the and of"))[0]
     assert result.score == pytest.approx(1 / 3)
     assert "all query words were common, so none were removed" in result.rank_explanation

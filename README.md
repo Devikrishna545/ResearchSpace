@@ -202,6 +202,8 @@ Place backend values in `backend\.env`.
 | `WEB_SEARCH_PROVIDER` | Web provider. | `duckduckgo`; alternatives: `brave`, `tavily`, `searxng`. |
 | `BRAVE_API_KEY`, `TAVILY_API_KEY`, `SEARXNG_URL` | Provider-specific web search settings. | Optional. |
 | `SOURCE_TIMEOUT_S` | Hard per-source discovery deadline; network read timeout is shorter. | `12.0`. |
+| `RANKING_RECENCY_WEIGHT` | Optional capped recency tie signal, audited on landmark queries; requires a separate recent-intent evaluation before enabling. | `0.0` (off). |
+| `RANKING_REMOVE_STOPWORDS` | Optional grammatical query-term filtering, audited on the frozen ranking set. | `false` (off). |
 | `LOOP_MAX_ITERATIONS` | Verification loop iteration cap. | `3`. |
 | `LOOP_WALL_CLOCK_CAP_MS` | Verification wall-clock cap. | `120000` in local `.env`; config default is `20000`. |
 | `LOOP_ACCEPTANCE_THRESHOLD` | Reviewer score needed for approval. | `0.90`. |
