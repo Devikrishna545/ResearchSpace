@@ -42,6 +42,15 @@
 | `api\v1\notes.py` | `create_note`, `auto_note`, `list_notes`, `paper_annotations`, `get_note`, `update_note`, `delete_note`, `get_memory` |
 | `api\v1\verification.py` | `verification_trail` |
 
+`SourceRegistry.fan_out` checks the owner-scoped `SourceResultCache` after
+constructing each adapter's exact query. A hit supplies a fresh deserialized
+copy of its `RawPaperRecord` list and reports `SourceHealth.cached`; the
+discovery service still normalizes, deduplicates and ranks on every request.
+Only fully successful adapter responses are cached. HTTP errors, rate
+limits and hard deadlines stay degraded and are retried on the next search.
+The 15-minute LRU is capped at 256 entries and 32 MiB and cleared on
+shutdown. No Redis or public cache access is involved.
+
 ### 1.3 Services and agents
 
 | Component | Main public methods | Notes |

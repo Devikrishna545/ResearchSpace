@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     source_user_agent:str='research-assistant/0.1'
     source_contact_email:str|None=None
     source_timeout_s:float=Field(default=12.0,gt=0)
+    source_cache_ttl_s:int=Field(default=900,ge=1)
+    source_cache_max_entries:int=Field(default=256,ge=1)
+    source_cache_max_bytes:int=Field(default=32*1024*1024,ge=1024)
     ranking_recency_weight:float=Field(default=0.0,ge=0.0,le=0.06)
     ranking_remove_stopwords:bool=False
     cors_allow_origins:list[str]=['http://localhost:3000','http://127.0.0.1:3000']

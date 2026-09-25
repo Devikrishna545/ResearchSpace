@@ -202,6 +202,8 @@ Place backend values in `backend\.env`.
 | `WEB_SEARCH_PROVIDER` | Web provider. | `duckduckgo`; alternatives: `brave`, `tavily`, `searxng`. |
 | `BRAVE_API_KEY`, `TAVILY_API_KEY`, `SEARXNG_URL` | Provider-specific web search settings. | Optional. |
 | `SOURCE_TIMEOUT_S` | Hard per-source discovery deadline; network read timeout is shorter. | `12.0`. |
+| `SOURCE_CACHE_TTL_S` | In-process lifetime for successful scholarly/web source results. | `900` (15 minutes). |
+| `SOURCE_CACHE_MAX_ENTRIES`, `SOURCE_CACHE_MAX_BYTES` | Maximum entries and bytes retained in the process; oversized responses bypass the cache. | `256` and `33554432` (32 MiB). |
 | `RANKING_RECENCY_WEIGHT` | Optional capped recency tie signal, audited on landmark queries; requires a separate recent-intent evaluation before enabling. | `0.0` (off). |
 | `RANKING_REMOVE_STOPWORDS` | Optional grammatical query-term filtering, audited on the frozen ranking set. | `false` (off). |
 | `LOOP_MAX_ITERATIONS` | Verification loop iteration cap. | `3`. |
@@ -224,6 +226,16 @@ The old `local@example.invalid` is reserved and non-deliverable, not a real
 contact. HTTP 429 is reported as `rate_limited` with upstream `Retry-After`
 when available, without an automatic deadline-consuming retry. Semantic
 Scholar still requires its own API key.
+
+Repeated searches in one API process can reuse **successful raw per-source
+candidate responses** for 15 minutes, up to 256 entries/32 MiB. Cache keys
+include the authenticated owner, source/provider and exact search parameters.
+OpenAlex's `mailto` does not change its public result set and is not copied
+into cache keys, but the owner remains part of every key: one member cannot
+receive another member's cached response. Hits still go through the current
+normalizer, deduplicator and ranker. Errors, 429s, timeouts and interrupted
+source calls are never cached, so a failed source is retried. This cache is
+in-process only and cleared at shutdown; it is not shared across workers.
 
 ## How it works
 

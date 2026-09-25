@@ -13,6 +13,7 @@ from app.core.logging import configure_logging
 from app.services.ingest_store import rehydrate_from_db
 from app.llm.ollama_client import close_shared_ollama_client
 from app.sources.http_client import close_shared_source_client
+from app.sources.result_cache import clear_shared_source_result_cache
 @asynccontextmanager
 async def lifespan(app:FastAPI):
     configure_logging()
@@ -34,7 +35,10 @@ async def lifespan(app:FastAPI):
         try:
             await close_shared_ollama_client()
         finally:
-            await close_shared_source_client()
+            try:
+                await close_shared_source_client()
+            finally:
+                clear_shared_source_result_cache()
 def create_app()->FastAPI:
     settings=get_settings()
     app=FastAPI(title=settings.app_name,version='0.1.0',lifespan=lifespan)

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import math
 import time
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ import httpx
 from app.core.config import get_settings
 from app.schemas.common import HealthStatus, SourceHealth
 from app.schemas.search import SearchPlan, SearchQuery
+from app.sources.result_cache import SourceResultCache, get_source_result_cache
 from app.utils.circuit_breaker import CircuitBreaker
 
 
@@ -25,8 +27,10 @@ def _retry_after_seconds(value: str | None) -> int | None:
 
 
 class SourceRegistry:
-    def __init__(self, adapters):
+    def __init__(self, adapters, *, owner_id: str | None = None, cache: SourceResultCache | None = None):
         self.adapters = adapters
+        self.owner_id = owner_id
+        self.cache = cache
         self.breakers = {a.name: CircuitBreaker(failure_threshold=getattr(a, "breaker_failure_threshold", 3)) for a in adapters}
         self.health = []
 
@@ -64,11 +68,11 @@ class SourceRegistry:
         async def run(a):
             start = time.perf_counter()
 
-            def health(status=HealthStatus.OK, error=None, retry_after_seconds=None):
+            def health(status=HealthStatus.OK, error=None, retry_after_seconds=None, cached=False):
                 return SourceHealth(
                     source=a.name, status=status, error=error,
                     latency_ms=round((time.perf_counter() - start) * 1000),
-                    retry_after_seconds=retry_after_seconds,
+                    retry_after_seconds=retry_after_seconds, cached=cached,
                 )
 
             br = self.breakers[a.name]
@@ -76,9 +80,24 @@ class SourceRegistry:
                 return health(HealthStatus.UNAVAILABLE, "circuit open"), []
             try:
                 adapter_limit = min(limit, 8) if a.name == "web" else limit
+                query = self._query_for(a, plan, adapter_limit)
+                cache = self.cache
+                if cache is None and self.owner_id is not None:
+                    cache = get_source_result_cache()
+                cache_key = None
+                if cache is not None and self.owner_id is not None:
+                    provider = getattr(getattr(a, "provider", None), "name", "")
+                    identity = f"{type(a).__module__}.{type(a).__qualname__}:{a.name}:{provider}"
+                    parameters = json.dumps(query.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+                    cache_key = (self.owner_id, identity, parameters)
+                    stored = cache.get(cache_key)
+                    if stored is not None:
+                        return health(cached=True), stored
                 async with asyncio.timeout(per_source):
-                    rec = await a.search(self._query_for(a, plan, adapter_limit))
+                    rec = await a.search(query)
                 br.record_success()
+                if cache_key is not None:
+                    cache.set(cache_key, rec)
                 return health(), rec
             except TimeoutError:
                 br.record_failure()

@@ -39,4 +39,7 @@ async def search(space_id: str, body: SearchQuery, settings: Settings = Depends(
     async with SessionLocal() as session:
         consent = await session.scalar(select(OpenAlexConsent).where(OpenAlexConsent.user_id == user.id))
     contact = consent.contact_email if consent and consent.state == "granted" else None
-    return await DiscoveryService(SourceRegistry(source_adapters(settings, include_web=body.include_web, openalex_contact=contact))).discover(body)
+    return await DiscoveryService(SourceRegistry(
+        source_adapters(settings, include_web=body.include_web, openalex_contact=contact),
+        owner_id=user.id,
+    )).discover(body)

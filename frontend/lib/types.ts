@@ -18,7 +18,7 @@ export interface ChatResponse { turn_id: string; answer: string; citations: Cita
 
 export interface RawPaperRecord { source: string; title: string; authors?: string[]; year?: number | null; venue?: string | null; abstract?: string | null; doi?: string | null; arxiv_id?: string | null; pmid?: string | null; openalex_id?: string | null; citation_count?: number | null; oa_status?: string | null; pdf_url?: string | null; url?: string | null; raw_payload?: JsonValue }
 export interface SearchResult { paper: RawPaperRecord; score?: number | null; rank_explanation?: string | null }
-export interface SourceHealth { source: string; status: string; error?: string | null; retry_after_seconds?: number | null }
+export interface SourceHealth { source: string; status: string; error?: string | null; retry_after_seconds?: number | null; cached?: boolean }
 export interface SearchResponse { results: SearchResult[]; web_results?: SearchResult[]; source_health?: SourceHealth[] }
 export interface DomainTag { tag: string; label: string; aliases?: string[]; description?: string }
 export interface IngestJob { job_id?: string; paper_id: string; status: string; message?: string | null }

@@ -32,6 +32,7 @@ Researchers need a way to discover papers, save the relevant ones, read and anno
 - Authenticate local accounts and constrain workspace/paper operations to their owner. Selective note/finding exports are reviewed in a preview; optional LinkedIn publishing is a separate OAuth connection, not an app sign-in mode.
 - First-admin setup claims intact legacy spaces and papers without renumbering rows; pre-existing orphan references are audited and shown as degraded, while new integrity violations or ambiguous owners abort the claim.
 - OpenAlex identification is optional and per-member: a first-sign-in choice and later Settings control determine whether that member's contact address is sent on their own searches. Declining or skipping keeps searches unidentified; the pooled HTTP transport holds no per-member headers.
+- Discovery caches only successful per-source candidates for 15 minutes, bounded by 256 entries and 32 MiB. Exact query, source/provider and authenticated owner isolate each entry; deduplication and ranking run on every cache hit.
 
 ### 2.2 Non-goals
 
