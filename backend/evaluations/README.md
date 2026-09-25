@@ -8,6 +8,9 @@ fix; do not drop its missing-target queries.
 Two exact-title targets also list their verified published DOIs because
 OpenAlex/Crossref candidates can carry the DOI but omit the arXiv identifier.
 Both aliases identify the same paper; other works sharing a title do not count.
+When a verified published DOI and arXiv preprint survive as two distinct
+candidate records, the evaluator counts the best rank of that same target
+and records `target_match_count`; it never matches on title alone.
 
 From `backend`, run:
 
@@ -132,3 +135,33 @@ the baseline. In particular, all eight vocabulary-mismatch targets are
 missing from the candidates. Semantic reranking alone would recover none of
 them. Query expansion or better candidate retrieval is a higher-value
 future hypothesis, not implemented or benchmark-tuned on this branch.
+
+## Recall investigation: DataCite identifier enrichment (separate branch)
+
+An arXiv DataCite DOI `10.48550/arXiv.<id>` encodes the same preprint's
+arXiv identifier. `Normalizer` now fills a missing arXiv ID from **only**
+this exact DOI namespace (including versioned and old-style IDs); published
+or unrelated DOIs never imply an arXiv ID. If a record supplies an explicit
+conflicting arXiv ID, normalization fails rather than merging it. The
+deduplicator can now combine an OpenAlex DOI-only preprint with its arXiv
+record by authoritative ID instead of fuzzy title. No existing paper rows
+or candidate fixtures were changed. A read-only inspection of the current
+live owner-scoped corpus found no DataCite DOI rows and no split DOI/arXiv
+identity pairs, so no existing uniqueness collision was identified; future
+split imports would still require review rather than in-place rewriting.
+
+| Frozen 24-query run | Absent | Recall@10 | Recall@20 | MRR | Present-only recall@10 | Present-only recall@20 | Present-only MRR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Main default | 14 | 0.375 | 0.417 | 0.319 | 0.900 | 1.000 | 0.765 |
+| DOI-to-arXiv identification | 12 | 0.375 | 0.458 | 0.360 | 0.750 | 0.917 | 0.720 |
+
+`reports\identifier-enrichment.json` records the per-query before/after
+ranks. `descriptive-qlora` becomes identifiable at final rank **70** and
+`mismatch-resnet` at rank **20**. Both DOI-only records were **already in the
+frozen candidate sets**: this is an identification correction, not
+additional retrieval. Other rank shifts (e.g. exact diffusion 10→2)
+reflect identifier-aware deduplication or selecting the best verified
+preprint/published alias, not a changed ranker or new API candidates.
+The drop in present-only MRR is partly a denominator effect from newly
+recognizing a rank-70 target. Ten of the originally absent targets remain
+absent; no semantic/embedding reranking was implemented here.

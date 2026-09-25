@@ -180,8 +180,8 @@ async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year:
         plan = SearchPlan.model_validate(item["plan"])
         ranked = await ranker.rank(papers, plan.topic, plan.domain_tags)
         hits = [position for position, result in enumerate(ranked, start=1) if target_matches(result.paper, item["target"])]
-        if len(hits) > 1 or (raw_target and not hits):
-            raise RuntimeError(f"Target identifier was duplicated or lost while merging: {item['id']}")
+        if raw_target and not hits:
+            raise RuntimeError(f"Target identifier was lost while merging: {item['id']}")
         details.append({
             "id": item["id"],
             "category": item["category"],
@@ -189,7 +189,8 @@ async def evaluate(fixtures: list[dict], digest: str, mode: str, reference_year:
             "target": item["target"],
             "candidates": len(papers),
             "target_present": bool(hits),
-            "rank": hits[0] if hits else None,
+            "rank": min(hits) if hits else None,
+            "target_match_count": len(hits),
             "source_health": item["source_health"],
         })
     return {

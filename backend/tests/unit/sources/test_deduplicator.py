@@ -1,5 +1,9 @@
 from app.schemas.paper import Paper
+from app.schemas.paper import RawPaperRecord
 from app.sources.deduplicator import Deduplicator
+from app.sources.normalizer import Normalizer
+from app.utils.identifiers import arxiv_id_from_doi, canonical_arxiv_id
+import pytest
 
 def test_deduplicates_by_doi_and_merges_fields():
     papers=[Paper(title='A',doi='10.1/X',authors=['Ada Lovelace'],citation_count=1),Paper(title='A better',doi='10.1/x',authors=['Ada Lovelace','Grace Hopper'],abstract='abs',citation_count=10)]
@@ -47,3 +51,59 @@ def test_deduplicator_keeps_distinct_papers_with_similar_titles():
     a = Paper(title="Retrieval augmented generation for code", authors=["X Smith"], year=2023, source="a", raw_payload={})
     b = Paper(title="Retrieval augmented generation for music", authors=["Y Jones"], year=2024, source="b", raw_payload={})
     assert len(Deduplicator().merge([a, b])) == 2
+
+
+@pytest.mark.parametrize(("doi", "identifier"), [
+    ("10.48550/arXiv.2106.09685", "2106.09685"),
+    ("https://doi.org/10.48550/ArXiV.2106.09685v2", "2106.09685"),
+    ("doi:10.48550/arXiv.cs/0112017V2", "cs/0112017"),
+    ("10.48550/ARXIV.HEP-TH/9901001v3", "hep-th/9901001"),
+])
+def test_datacite_doi_encodes_exact_arxiv_identifier(doi, identifier):
+    assert arxiv_id_from_doi(doi) == identifier
+    if "/" in identifier:
+        assert canonical_arxiv_id(f"https://arxiv.org/abs/{identifier}v2") == identifier
+
+
+@pytest.mark.parametrize("doi", [
+    None, "10.1109/CVPR.2016.90", "10.48550/unrelated.2106.09685",
+    "10.48550/arxiv.", "10.48550/arxiv.2106",
+    "10.48550/arxiv.2113.09685", "10.48550/arxiv.cs/0113017",
+    "10.48550/arxiv.2106.09685/other", "10.48550/arxiv.2106.09685vX",
+])
+def test_non_arxiv_or_malformed_doi_does_not_infer_identifier(doi):
+    assert arxiv_id_from_doi(doi) is None
+
+
+def test_datacite_doi_only_record_merges_with_same_arxiv_preprint():
+    records = [
+        RawPaperRecord(source="openalex", title="Different metadata rendering", doi="https://doi.org/10.48550/arXiv.2004.04906v3", authors=["Alice"]),
+        RawPaperRecord(source="arxiv", title="Dense Passage Retrieval for Open-Domain Question Answering", arxiv_id="2004.04906", authors=["Bob"]),
+    ]
+    normalized = Normalizer().normalize(records)
+    assert normalized[0].arxiv_id == "2004.04906"
+    merged = Deduplicator().merge(normalized)
+    assert len(merged) == 1
+    assert merged[0].arxiv_id == "2004.04906"
+    assert merged[0].doi == records[0].doi
+
+
+def test_old_style_datacite_doi_merges_with_old_style_arxiv_url():
+    records = [
+        RawPaperRecord(source="openalex", title="Old archive rendering", doi="10.48550/arXiv.cs/0112017v2"),
+        RawPaperRecord(source="arxiv", title="A different rendering", arxiv_id=canonical_arxiv_id("https://arxiv.org/abs/cs/0112017v3")),
+    ]
+    assert len(Deduplicator().merge(Normalizer().normalize(records))) == 1
+
+
+def test_identifier_enrichment_never_merges_distinct_works():
+    records = [
+        RawPaperRecord(source="openalex", title="First preprint", doi="10.48550/arXiv.2004.04906"),
+        RawPaperRecord(source="arxiv", title="Different paper entirely", arxiv_id="2004.04907"),
+        RawPaperRecord(source="crossref", title="Published third work", doi="10.1109/CVPR.2016.90"),
+    ]
+    assert len(Deduplicator().merge(Normalizer().normalize(records))) == 3
+    with pytest.raises(ValueError, match="conflicting arXiv identifiers"):
+        Normalizer().normalize([
+            RawPaperRecord(source="openalex", title="Mismatched metadata", doi="10.48550/arXiv.2004.04906", arxiv_id="2004.04907")
+        ])
