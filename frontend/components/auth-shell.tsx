@@ -5,7 +5,7 @@ import { api, ApiError, AuthStatus, setCsrfToken } from "@/lib/api";
 import { AccountSettings } from "./account-settings";
 import { LegacyNotifications } from "./legacy-notifications";
 import { OpenAlexConsentDialog } from "./openalex-consent-dialog";
-import { BrandLockup, BrandWordmark } from "./brand";
+import { BrandAuth, BrandWordmark } from "./brand";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Request failed. Please try again.";
@@ -106,7 +106,7 @@ function AuthForm({ setup, busy, error, onSubmit }: {
   }
   return <main className="mx-auto flex min-h-screen max-w-lg items-center px-5">
     <form className="panel w-full space-y-5 p-8" onSubmit={submit}>
-      <div><BrandLockup className="mx-auto mb-5 max-w-[420px]" /><h1 className="font-serif text-3xl">{setup ? "Set up your account" : "Welcome back"}</h1>
+      <div><div className="mb-6"><BrandAuth /></div><h1 className="font-serif text-3xl">{setup ? "Set up your account" : "Welcome back"}</h1>
         <p className="mt-2 text-sm text-muted">{setup ? "Use your one-time setup token to create the first administrator." : "Sign in to open your research spaces."}</p></div>
       {setup ? <label className="block text-sm font-medium">Setup token<input className="input mt-2" type="password" autoComplete="off" required value={token} onChange={(event) => setToken(event.target.value)} /></label> : null}
       <label className="block text-sm font-medium">Email<input className="input mt-2" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
