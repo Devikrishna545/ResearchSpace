@@ -2,6 +2,13 @@
 
 R.Space is a local-first, privacy-preserving research workspace for finding scholarly sources, pinning them into persistent research spaces, ingesting their text into local embeddings, and asking citation-verified questions against that evidence. The repository retains its existing folder and Python package names; only the product-facing name changed. The implemented application combines multi-source academic discovery, optional web capture, a paper reader with annotations, memory, comparison reports, and a hand-written peer-review verification loop that makes every grounded answer auditable.
 
+The supplied R.Space artwork is retained in `frontend/public/brand/source.png`.
+Smaller transparent PNG crops serve the header tile (`tile-192.png`) and
+sign-in/setup lockup (`lockup-840.png`); `frontend/app/icon.png` is the
+64-pixel favicon. The compact header name remains live text so it follows
+the active theme. The supplied lockup still says “RESEARCH ASSISTANT” and
+uses navy/teal/orange rather than the app's existing indigo accent.
+
 ## Key features implemented
 
 - Multi-source scholarly discovery through arXiv, OpenAlex, Crossref, PubMed, Semantic Scholar, and CORE adapters.
