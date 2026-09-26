@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import io
 import logging
+import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
@@ -52,30 +53,117 @@ SECTION_PATTERNS = (
 )
 
 
-def _detect_section(text: str, fallback: str | None) -> str | None:
-    """Best-effort section label from the opening of a chunk.
-
-    GROBID would give real structure; until then a heading heuristic still lets
-    citations say "Results" instead of nothing.
-    """
-    head = ' '.join(text.split()[:12]).lower()
-    for name in SECTION_PATTERNS:
-        if name in head:
-            return name.title()
-    return fallback
+NUMBERED_HEADING = re.compile(
+    r"^\s*(?P<number>\d{1,2}(?:\.\d{1,2}){0,3})(?:\.)?\s+(?P<title>[A-Z][^\n]{2,80}?)\s*$"
+)
+UNNUMBERED_HEADINGS = frozenset({
+    "abstract", "introduction", "background", "related work", "previous work",
+    "methods", "method", "methodology", "materials and methods", "dataset",
+    "data", "results", "discussion", "conclusion", "limitations", "references",
+    "acknowledgements", "appendix",
+})
 
 
-def _chunk_pages(pages: list[str], size: int = 350, overlap: int = 50) -> list[dict]:
-    """Chunk page-by-page so each chunk carries a real page number.
+def _canonical_heading(title: str) -> str | None:
+    value = title.lower().strip()
+    if value.startswith(("references", "bibliography")):
+        return "References"
+    if value.startswith(("related work", "previous work", "prior work")):
+        return "Related Work"
+    if value.startswith(("introduction", "background", "goals of the paper")):
+        return "Introduction"
+    if value.startswith(("dataset", "data collection", "corpus", "corpora", "data sources")) or value == "data":
+        return "Dataset"
+    if value.startswith(("metric", "measure", "evaluation metrics")):
+        return "Metrics"
+    if value.startswith(("results", "findings", "evaluation results")):
+        return "Results"
+    if value.startswith(("limitations", "limitations and future", "threats to validity")):
+        return "Limitations"
+    if value.startswith("discussion"):
+        return "Discussion"
+    if value.startswith("conclusion"):
+        return "Conclusion"
+    if value.startswith("abstract"):
+        return "Abstract"
+    if value.startswith(("method", "materials and methods", "model architecture",
+                         "new log-linear model", "parallel training", "continuous bag-of-words",
+                         "continuous skip-gram", "feedforward neural net", "recurrent neural net",
+                         "approach")) or value.startswith("the ") and "model" in value[:35]:
+        return "Method"
+    return None
 
-    Chunks never span pages, which also makes citations point at one locatable place.
-    """
+
+def _detect_section(line: str, *, allow_numbered: bool = True) -> str | None:
+    """Recognize a heading line, never infer a section from nearby prose."""
+    raw = " ".join(line.split())
+    if not raw or len(raw) > 100:
+        return None
+    match = NUMBERED_HEADING.fullmatch(raw)
+    if match and not allow_numbered:
+        return None
+    if match is None and raw.lower().rstrip(":") not in UNNUMBERED_HEADINGS:
+        return None
+    if match:
+        numbers = [int(part) for part in match.group("number").split(".")]
+        if not all(1 <= part <= 20 for part in numbers):
+            return None
+        title = match.group("title")
+        if any(symbol in title for symbol in ("=", "|", ";")) or re.search(r"\.\s+[A-Z]", title):
+            return None
+    else:
+        title = raw.rstrip(":")
+    canonical = _canonical_heading(title)
+    return f"{canonical} — {raw}" if canonical and canonical.casefold() != raw.casefold() else canonical or raw
+
+
+def _section_segments(page_text: str, *, allow_numbered: bool = True) -> list[tuple[str, str | None]]:
+    """Segment on actual PDF line breaks before `_chunk_words` flattens them."""
+    segments = []
+    lines = []
+    current_section = None
+    for line in page_text.splitlines():
+        heading = None if current_section and current_section.startswith("References") else _detect_section(
+            line, allow_numbered=allow_numbered,
+        )
+        if heading:
+            if any(piece.strip() for piece in lines):
+                segments.append(("\n".join(lines), current_section))
+            lines = [line]
+            current_section = heading
+        elif not (current_section and current_section.startswith("References")) and (
+            NUMBERED_HEADING.fullmatch(" ".join(line.split()))
+            or (len(line.split()) >= 2 and len(line) <= 80 and line.strip().isupper())
+        ):
+            if current_section is not None:
+                if any(piece.strip() for piece in lines):
+                    segments.append(("\n".join(lines), current_section))
+                lines = [line]
+                current_section = None
+            else:
+                lines.append(line)
+        else:
+            lines.append(line)
+    if any(piece.strip() for piece in lines):
+        segments.append(("\n".join(lines), current_section))
+    return segments
+
+
+def _chunk_pages(pages: list[str], size: int = 350, overlap: int = 50,
+                 *, heading_aware: bool = True) -> list[dict]:
+    """Chunk each page and real heading segment without crossing either boundary."""
     out: list[dict] = []
-    section: str | None = None
+    has_numbered_outline = any(
+        (match := NUMBERED_HEADING.fullmatch(" ".join(line.split())))
+        and match.group("number") == "1"
+        and _canonical_heading(match.group("title")) in {"Introduction", "Method"}
+        for page in pages for line in page.splitlines()
+    ) if heading_aware else False
     for page_number, page_text in enumerate(pages, start=1):
-        for piece in _chunk_words(page_text, size=size, overlap=overlap):
-            section = _detect_section(piece, section)
-            out.append({'text': piece, 'page': page_number, 'section': section})
+        segments = _section_segments(page_text, allow_numbered=has_numbered_outline) if heading_aware else [(page_text, None)]
+        for text, section in segments:
+            for piece in _chunk_words(text, size=size, overlap=overlap):
+                out.append({'text': piece, 'page': page_number, 'section': section})
     return out
 
 
@@ -257,7 +345,7 @@ class PaperService:
 
         try:
             await self._update_status(str(paper.id), IngestStatus.CHUNKING)
-            parts = _chunk_pages([text])
+            parts = _chunk_pages([text], heading_aware=False)
             chunks = [ScoredChunk(chunk_id=f'{paper.id}-{i}', paper_id=str(paper.id), text=part['text'], source=paper.title,
                                   section=part['section'], metadata={'ordinal': i}) for i, part in enumerate(parts)]
             await self._update_status(str(paper.id), IngestStatus.EMBEDDING)
@@ -338,6 +426,7 @@ class PaperService:
                 await self._update_status(str(paper.id), IngestStatus.PARSING)
                 pages = await self._fetch_pdf_pages(paper.pdf_url)
                 text = '\n'.join(pages).strip() or None
+            has_pdf_text = bool(text)
             if not text and paper.abstract:
                 text = f'{paper.title}\n\n{paper.abstract}'
                 pages = [text]
@@ -353,7 +442,7 @@ class PaperService:
 
             await self._update_status(str(paper.id), IngestStatus.CHUNKING)
             # Chunk per page so each citation can name a real page and section.
-            parts = _chunk_pages(pages or [text])
+            parts = _chunk_pages(pages or [text], heading_aware=has_pdf_text)
             chunks = [ScoredChunk(chunk_id=f'{paper.id}-{i}', paper_id=str(paper.id), text=part['text'], source=paper.title,
                                   page=part['page'] if len(pages) > 1 else None, section=part['section'],
                                   metadata={'ordinal': i}) for i, part in enumerate(parts)]

@@ -195,7 +195,7 @@ function CitationPopover({ citation, onClose, paperTitles, onOpenPaper }: { cita
   const facts: Array<[string, string]> = [];
   if (paperTitle || citation.paper_id) facts.push(["Paper", paperTitle ?? "Not pinned in this space"]);
   if (citation.page != null) facts.push(["Page", String(citation.page)]);
-  if (citation.section) facts.push(["Section", citation.section]);
+  facts.push(["Section", citation.section || "Unknown"]);
   if (ordinal) facts.push(["Passage", `#${Number(ordinal) + 1}`]);
   return <div className="fixed inset-0 z-40 bg-ink/20 p-4 backdrop-blur-sm" onClick={onClose}><aside className="ml-auto flex h-full max-w-md flex-col overflow-y-auto rounded-3xl border border-line bg-paper p-6 shadow-soft" onClick={(e) => e.stopPropagation()}>
     <button className="btn mb-5 h-10 w-10 shrink-0 p-0" onClick={onClose} aria-label="Close citation"><X className="h-4 w-4" /></button>
@@ -463,7 +463,7 @@ function ReaderChunk({ chunk, annotations, onOpen }: { chunk: PaperContentChunk;
     cursor = end;
   }
   if (cursor < chunk.text.length) pieces.push({ text: chunk.text.slice(cursor) });
-  return <section data-chunk-id={chunk.chunk_id} className="scroll-mt-28 rounded-3xl border border-transparent p-1 focus-within:border-indigo/30"><p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">{chunk.section || "Text"}{chunk.page ? ` · p. ${chunk.page}` : ""}</p><p data-chunk-body={chunk.chunk_id} className="whitespace-pre-wrap font-serif text-lg leading-9 text-ink">{pieces.map((piece, index) => {
+  return <section data-chunk-id={chunk.chunk_id} className="scroll-mt-28 rounded-3xl border border-transparent p-1 focus-within:border-indigo/30"><p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">{chunk.section || "Section unknown"}{chunk.page ? ` · p. ${chunk.page}` : ""}</p><p data-chunk-body={chunk.chunk_id} className="whitespace-pre-wrap font-serif text-lg leading-9 text-ink">{pieces.map((piece, index) => {
     const note = piece.note;
     return note ? <button id={`annotation-${note.id}`} key={`${note.id}-${index}`} className="rounded bg-amber/30 px-0.5 text-left underline decoration-amber decoration-2 underline-offset-4 focus:outline-none focus:ring-2 focus:ring-amber" onClick={() => onOpen(note)} aria-label={`Highlight: ${note.anchor_quote || piece.text}`}>{piece.text}</button> : <span key={`text-${index}`}>{piece.text}</span>;
   })}</p></section>;

@@ -17,6 +17,7 @@ navy/teal/orange rather than the app's existing indigo accent.
 - Optional web search via DuckDuckGo Lite by default, with Brave, Tavily, and SearxNG provider hooks.
 - Google Scholar deep links in the UI. The backend deliberately does not fetch Google Scholar.
 - Paper pinning, PDF or abstract ingestion, page-aware chunking, local Ollama embeddings, and persistent chunk rows.
+- PDF citations show a section only when a heading is actually detected in the extracted text; otherwise the section is explicitly unknown. Numbered headings work best for arXiv/CS PDFs, while other document formats have partial coverage.
 - Owner-scoped local PDF uploads from the Library, with a 30 MiB limit, content-hash deduplication, authenticated original-PDF access and honest OCR-needed status for scans. Uploaded files stay outside the repository.
 - Hybrid retrieval with dense vector search, sparse keyword search, RRF fusion, heuristic reranking, MMR diversification, and context budgeting.
 - Phase 3 peer-review verification loop with draft generation, reviewer verdicts, policy routing, best-effort finalization, abstention, and visible verification trail.

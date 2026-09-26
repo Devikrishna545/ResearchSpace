@@ -167,11 +167,27 @@ Limits and parsing:
 - PDFs must start with `%PDF-`.
 - Full web capture checks robots.txt and supports HTML or PDF; selected-content capture skips network fetch.
 - `_parse_pdf_pages(data)` uses `pypdf.PdfReader`.
-- `_chunk_pages(pages, size=350, overlap=50)` never spans pages and carries page and heuristic section labels.
+- `_chunk_pages(pages, size=350, overlap=50)` segments PDF text on original line-break headings **before** flattening words. A numbered outline begins with a `1 Introduction`/`1 Method` anchor; without one, numbered table rows and bibliography entries are not treated as headings. Exact unnumbered headings such as `ABSTRACT` can still be used. Canonical labels (`Method`, `Results`, `Dataset`, etc.) prefix the preserved raw heading when an unambiguous mapping exists. If no real heading applies, the section is `None` (rendered "Unknown"); no previous heuristic label is inherited on a new page. Neither chunks nor citation passages span a page. Abstract-only and web-capture text bypass heading detection.
 
 `OllamaClient.embed` posts to `/api/embed` in batches of 32. `_validate_vectors` requires matching vector count, non-empty vectors, and one shared vector dimension. If validation fails, chunks are not partially published.
 
 `_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL, and fills missing abstracts/PDF candidates on a re-pin without overwriting existing metadata. The metadata parser strips JATS/HTML markup and collapses whitespace in title/abstract fields; the cross-source author merge prefers a full name over a unique same-position surname/initial variant while keeping ambiguous names distinct. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks.
+
+Heading-aware chunking affects **new ingestion only**. Existing persisted
+chunks and historical citation rows retain old labels. Do not delete and
+recreate papers or chunks to correct those labels: IDs are referenced by
+pins, notes and citations. A safe future backfill requires an approved
+WAL-consistent backup, the same source PDF bytes (all old page tokens must
+align uniquely), a section-only update to existing `chunks` and matching
+`citations` rows in one transaction, and identity/FK/integrity checks.
+If an old chunk spans two detected sections, set its section to unknown
+instead of guessing. Rehydrate in-process vector metadata after any
+approved update. The disposable rehearsal in
+`backend/evaluations/document_structure/heading-coverage.json` updated
+word2vec's section values in place while preserving all 27 chunk IDs
+and a synthetic citation link; it **skipped** GloVe because only 17 of
+33 old chunks aligned to the available PDF variant. No live backfill was
+performed.
 
 Statuses are QUEUED, FETCHING, PARSING, CHUNKING, EMBEDDING, PROFILING, READY, FAILED, and DEGRADED. Publisher links can require authentication; HTML/login pages, 401/403 responses, oversized downloads and non-PDF bytes cannot be ingested as paper text. An abstract-only ingest has readable chunks but stays DEGRADED; missing accessible PDF and abstract stays DEGRADED with no chunks. Exceptions mark FAILED. Unpaywall remains a stub pending separate consent for its required contact email.
 
