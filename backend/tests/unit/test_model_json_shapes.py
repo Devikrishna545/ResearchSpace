@@ -132,3 +132,12 @@ def test_existing_json_fences_trailing_commas_and_missing_values():
     ]
     assert GapAgent()._parse('{"gaps":[{"category":"missing"}]}', {}) == []
     assert GapAgent()._parse('{"gaps":[],"items":["Existing fallback"]}', {})[0].description == "Existing fallback"
+
+
+def test_generic_wrappers_do_not_reclassify_unrelated_sibling_fields():
+    assert NotesAgent()._parse('{"summary":"Summary","results":"An observed result"}')["key_contributions"] == []
+    assert MemoryAgent()._parse_findings('{"open_questions":["Question?"],"results":["Not a finding"]}') == {
+        "findings": [], "open_questions": ["Question?"],
+    }
+    assert CompareAgent()._parse('{"rows":[],"results":"Paper-specific result"}',
+                                 {"P1": "p1", "P2": "p2"}).commonalities == []

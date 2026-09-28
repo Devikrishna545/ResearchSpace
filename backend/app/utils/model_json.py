@@ -24,7 +24,9 @@ def list_items(obj: Any, name: str, *, aliases: tuple[str, ...] = (), text_key: 
     if isinstance(obj, list):
         values = obj
     elif isinstance(obj, dict):
-        values = field(obj, name, *aliases, *LIST_ALIASES)
+        values = field(obj, name, *aliases)
+        if values is None and len(obj) == 1:
+            values = field(obj, *LIST_ALIASES)
         if isinstance(values, dict) and field(values, name, *aliases, *LIST_ALIASES) is not None:
             values = field(values, name, *aliases, *LIST_ALIASES)
         if values is None:
