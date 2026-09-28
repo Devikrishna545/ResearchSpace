@@ -69,6 +69,27 @@ shutdown. No Redis or public cache access is involved.
 | `AnswerAgent.generate` | `async def generate(self, question: str, evidence: EvidenceSet, feedback_history=None) -> Draft` | Uses Ollama medium model at temperature 0.3 and extracts bracket citations into claims. |
 | `PeerReviewerAgent.review` | `async def review(self, question, evidence, draft, iteration: int = 1) -> ReviewVerdict` | Uses verify model at temperature 0.0 and large model on iteration 3 or later. |
 
+Model-output JSON normalization is shared by Compare, Gap, Notes, Memory,
+Profile, Verdict and optional JSON-formatted query rewrites. It tolerates
+case variants, fenced JSON/trailing commas, singular or plural list keys,
+common list wrappers, and a bare string only where the receiving field is
+explicitly a text field. This normalizes **shape, not content**: an omitted
+claim status, citation ID, dimension, or substantive value is never invented.
+Tests include the captured `P1`/`P2`/`commonality` response that originally
+failed Compare parsing and the measured `datasets` string-list shape. JSON
+decoding of Ollama's streaming HTTP protocol is separate transport parsing,
+not a model-output schema.
+
+The audit found **seven** model-output consumers: Compare (flat label maps,
+singular findings), Gap (list wrappers and bare text), Notes (contribution
+strings/objects), Memory (finding/question lists), Profile (wrapped fields),
+Verdict (fences, casing and explicit claim status), and QueryRewriter
+(optional JSON answer). A `datasets` array is not a current product parser:
+its observed bare-string response is tested against the shared shape helper,
+not interpreted as verified dataset entities. Ollama streaming uses JSON
+for response framing only. A malformed reviewer claim without its own
+`claim_id` and `status` is rejected instead of inventing support.
+
 ## 2. Verification loop internals
 
 ### 2.1 Data structures

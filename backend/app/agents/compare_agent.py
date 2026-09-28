@@ -5,6 +5,7 @@ import re
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader
 from app.schemas.comparison import Commonality, ComparisonMatrix, Contradiction, MatrixRow
+from app.utils.model_json import field, list_items
 
 logger = logging.getLogger(__name__)
 
@@ -91,28 +92,60 @@ class CompareAgent:
         obj = _extract_json(raw)
         if not isinstance(obj, dict):
             raise ValueError("compare agent JSON must be an object")
-        obj = {str(k).lower(): v for k, v in obj.items()}
+        if all(field(obj, name, *aliases) is None for name, aliases in
+               (("rows", ("row",)), ("commonalities", ("commonality",)), ("contradictions", ("contradiction",)))):
+            wrapped = field(obj, "output", "data")
+            if isinstance(wrapped, dict):
+                obj = wrapped
         rows = []
-        for row in obj.get("rows") or []:
-            if isinstance(row, dict):
-                rows.append(MatrixRow(dimension=str(row.get("dimension", "")).strip(), cells={str(k): str(v) for k, v in (row.get("cells") or {}).items()}))
-        dimensions = [str(d) for d in (obj.get("dimensions") or [r.dimension for r in rows]) if str(d)]
+        row_values = field(obj, "rows", "row")
+        if isinstance(row_values, dict):
+            row_values = [row_values]
+        if row_values is None and isinstance(field(obj, "dimension"), str):
+            row_values = [obj]
+        for row in row_values if isinstance(row_values, list) else []:
+            if not isinstance(row, dict):
+                continue
+            dimension = field(row, "dimension")
+            cells = field(row, "cells")
+            if not isinstance(cells, dict):
+                cells = {label: field(row, label) for label in label_map if field(row, label) is not None}
+            if isinstance(dimension, str) and isinstance(cells, dict):
+                rendered = {}
+                for label, value in cells.items():
+                    text = field(value, "text") if isinstance(value, dict) else value
+                    if text is not None:
+                        rendered[label] = str(text)
+                rows.append(MatrixRow(dimension=dimension.strip(), cells=rendered))
+        listed = field(obj, "dimensions")
+        if isinstance(listed, str):
+            listed = [listed]
+        dimensions = [str(d) for d in (listed if isinstance(listed, list) and listed else
+                                      [r.dimension for r in rows]) if str(d)]
+        # A per-label map without a named dimension is not a matrix row. It can
+        # still carry an explicitly stated commonality.
         commonalities = []
-        for item in obj.get("commonalities") or []:
+        for item in list_items(obj, "commonalities", aliases=("commonality",), text_key="text"):
             if isinstance(item, dict):
-                labels = [str(v) for v in item.get("paper_labels", []) if str(v) in label_map]
-                commonalities.append(Commonality(text=str(item.get("text", "")).strip(), paper_labels=labels, paper_ids=[label_map[v] for v in labels]))
+                supplied = field(item, "paper_labels")
+                labels = [str(v) for v in supplied if str(v) in label_map] if isinstance(supplied, list) else []
+                text = field(item, "text")
+                if text is not None:
+                    commonalities.append(Commonality(text=str(text).strip(), paper_labels=labels, paper_ids=[label_map[v] for v in labels]))
         contradictions = []
-        for item in obj.get("contradictions") or []:
+        for item in list_items(obj, "contradictions", aliases=("contradiction",)):
             if isinstance(item, dict):
-                a, b = str(item.get("paper_a", "")), str(item.get("paper_b", ""))
+                a, b = str(field(item, "paper_a") or ""), str(field(item, "paper_b") or "")
+                topic = field(item, "topic")
+                a_claim = field(item, "paper_a_claim")
+                b_claim = field(item, "paper_b_claim")
                 contradictions.append(
                     Contradiction(
-                        topic=str(item.get("topic", "")).strip(),
+                        topic=str(topic or "").strip(),
                         paper_a=a,
-                        paper_a_claim=str(item.get("paper_a_claim", "")).strip(),
+                        paper_a_claim=str(a_claim or "").strip(),
                         paper_b=b,
-                        paper_b_claim=str(item.get("paper_b_claim", "")).strip(),
+                        paper_b_claim=str(b_claim or "").strip(),
                         paper_a_id=label_map.get(a),
                         paper_b_id=label_map.get(b),
                     )

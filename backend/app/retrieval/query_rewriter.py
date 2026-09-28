@@ -5,6 +5,8 @@ from app.core.exceptions import LLMUnavailableError
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader
 from app.schemas.chat import ConversationContext
+from app.agents.compare_agent import _extract_json
+from app.utils.model_json import field
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,17 @@ class QueryRewriter:
 
     def _clean(self, raw: str) -> str:
         text = (raw or "").strip().strip("`").strip()
+        if text.startswith("{") or (raw or "").lstrip().startswith("```json"):
+            try:
+                payload = _extract_json(raw)
+                if isinstance(payload, dict):
+                    value = field(payload, "question", "standalone", "rewritten", "query")
+                    if isinstance(value, str):
+                        text = value.strip()
+                    else:
+                        return ""
+            except ValueError:
+                return ""
         text = text.splitlines()[0] if text else ""
         text = re.sub(r"^(rewritten|standalone|question)\s*[:\-]\s*", "", text, flags=re.I).strip().strip('"')
         return text[:MAX_REWRITE_CHARS]

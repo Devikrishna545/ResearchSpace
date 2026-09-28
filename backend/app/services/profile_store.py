@@ -16,6 +16,7 @@ from app.models.paper import Paper
 from app.models.paper_profile import PaperProfile
 from app.prompts.loader import PromptLoader
 from app.utils.retry import retry_sqlite_locked
+from app.utils.model_json import field
 
 
 SECTION_CUES = ("abstract", "introduction", "method", "experiment", "evaluation", "dataset", "result", "limitation", "conclusion", "future")
@@ -105,8 +106,13 @@ class ProfileStore:
         obj = _extract_json(raw)
         if not isinstance(obj, dict):
             raise ValueError("profile extractor JSON must be an object")
-        lowered = {str(k).lower(): v for k, v in obj.items()}
-        return {field: str(lowered.get(field) or "").strip() for field in PROFILE_FIELDS}
+        for _ in range(2):
+            profile = field(obj, "profile", "data", "output")
+            if not isinstance(profile, dict):
+                break
+            obj = profile
+        return {name: str(value).strip() if (value := field(obj, name)) is not None
+                and not isinstance(value, (dict, list)) else "" for name in PROFILE_FIELDS}
 
     async def _persist(self, paper_id: str, title: str, data: dict[str, str]) -> PaperProfile:
         async def op():

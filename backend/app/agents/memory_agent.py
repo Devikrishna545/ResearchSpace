@@ -5,6 +5,7 @@ from app.agents.compare_agent import _extract_json
 from app.core.exceptions import LLMUnavailableError
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader
+from app.utils.model_json import field, list_items
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +59,13 @@ class MemoryAgent:
         obj = _extract_json(raw)
         if not isinstance(obj, dict):
             raise ValueError("findings JSON must be an object")
+        findings = list_items(obj, "findings", aliases=("finding",), text_key="text")
+        questions = list_items(obj, "open_questions", aliases=("open_question",), text_key="text")
         return {
-            "findings": [str(item).strip() for item in (obj.get("findings") or []) if str(item).strip()],
-            "open_questions": [str(item).strip() for item in (obj.get("open_questions") or []) if str(item).strip()],
+            "findings": [text.strip() for item in findings
+                         if isinstance(text := field(item, "text"), str) and text.strip()],
+            "open_questions": [text.strip() for item in questions
+                               if isinstance(text := field(item, "text", "question"), str) and text.strip()],
         }
 
     def _turn_payloads(self, turns: list[Any]) -> list[dict]:

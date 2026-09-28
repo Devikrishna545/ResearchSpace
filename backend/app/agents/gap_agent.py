@@ -4,6 +4,7 @@ from app.agents.compare_agent import _extract_json, _paper_label_map, _profile_p
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader
 from app.schemas.comparison import Gap
+from app.utils.model_json import field, list_items
 
 logger = logging.getLogger(__name__)
 
@@ -38,20 +39,19 @@ class GapAgent:
 
     def _parse(self, raw: str, label_map: dict[str, str]) -> list[Gap]:
         obj = _extract_json(raw)
-        if isinstance(obj, dict):
-            obj = obj.get("gaps") or obj.get("items") or []
-        if not isinstance(obj, list):
-            raise ValueError("gap agent JSON must be a list or an object with a gaps list")
+        if isinstance(obj, dict) and field(obj, "gaps") == [] and field(obj, "items"):
+            obj = {"gaps": field(obj, "items")}
         gaps = []
-        for item in obj:
-            if not isinstance(item, dict):
+        for item in list_items(obj, "gaps", aliases=("gap",), text_key="description"):
+            supplied = field(item, "supporting_paper_labels")
+            labels = [str(v) for v in supplied if str(v) in label_map] if isinstance(supplied, list) else []
+            description = field(item, "description")
+            if description is None:
                 continue
-            normalized = {str(k).lower(): v for k, v in item.items()}
-            labels = [str(v) for v in normalized.get("supporting_paper_labels", []) if str(v) in label_map]
             gaps.append(
                 Gap(
-                    description=str(normalized.get("description", "")).strip(),
-                    category=str(normalized.get("category") or "research_gap").strip(),
+                    description=str(description).strip(),
+                    category=str(field(item, "category") or "research_gap").strip(),
                     supporting_paper_labels=labels,
                     supporting_paper_ids=[label_map[v] for v in labels],
                 )

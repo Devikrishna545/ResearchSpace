@@ -1,21 +1,19 @@
-﻿import json,re
+﻿import re
 from app.core.exceptions import VerdictParseError
 from app.schemas.verification import ReviewVerdict
+from app.agents.compare_agent import _extract_json
+from app.utils.model_json import field, list_items
 class VerdictParser:
     def parse(self,text:str)->ReviewVerdict:
-        candidates=[text.strip()]
-        m=re.search(r'```(?:json)?\s*(.*?)```',text,re.S)
-        if m: candidates.append(m.group(1).strip())
-        obj=self._extract_object(text)
-        if obj: candidates.append(obj)
-        errors=[]
-        for c in candidates:
-            try: return ReviewVerdict.model_validate(self._normalize(json.loads(self._repair(c))))
-            except Exception as exc: errors.append(str(exc))
-        raise VerdictParseError('Could not parse reviewer verdict: '+('; '.join(errors[-2:])))
+        try:
+            return ReviewVerdict.model_validate(self._normalize(_extract_json(text)))
+        except (ValueError, TypeError) as exc:
+            raise VerdictParseError(f'Could not parse reviewer verdict: {exc}') from exc
     def _normalize(self,obj):
-        # Tolerate lowercase enum values and missing fields from smaller local models.
         if isinstance(obj,dict):
+            wrapped=field(obj,'output','result','data')
+            if isinstance(wrapped,dict) and field(obj,'verdict') is None: obj=wrapped
+            obj={str(k).lower():v for k,v in obj.items()}
             if isinstance(obj.get('verdict'),str):
                 v=obj['verdict'].upper().replace(' ','_')
                 if v not in {'APPROVED','REVISE','EVIDENCE_GAP','REJECT'}:
@@ -25,17 +23,15 @@ class VerdictParser:
                 obj['verdict']=v
             if 'overall_score' in obj:
                 try: obj['overall_score']=max(0.0,min(1.0,float(obj['overall_score'])))
-                except (TypeError,ValueError): obj['overall_score']=0.0
-            approved=obj.get('verdict')=='APPROVED'
+                except (TypeError,ValueError): pass
             claims=[]
-            for i,cl in enumerate(obj.get('claims') or []):
-                if isinstance(cl,str):
-                    # Some local models emit claims as bare strings; coerce conservatively.
-                    claims.append({'claim_id':f'c{i+1}','claim_text':cl,'status':'SUPPORTED' if approved else 'PARTIAL'})
-                elif isinstance(cl,dict):
-                    if isinstance(cl.get('status'),str): cl['status']=cl['status'].upper()
-                    cl.setdefault('claim_id',f'c{i+1}')
+            for cl in list_items(obj,'claims',aliases=('claim',),text_key='claim_text'):
+                cl={str(k).lower():v for k,v in cl.items()}
+                if isinstance(cl.get('status'),str): cl['status']=cl['status'].upper()
+                if 'claim_id' in cl and 'status' in cl:
                     claims.append(cl)
+                elif cl:
+                    raise ValueError('Reviewer claim lacks an explicit claim_id or status')
             obj['claims']=claims
         return obj
     def _extract_object(self,text):

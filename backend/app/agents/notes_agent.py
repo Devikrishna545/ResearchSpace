@@ -5,6 +5,7 @@ from app.agents.compare_agent import _extract_json
 from app.llm.guardrails import delimit_untrusted
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader
+from app.utils.model_json import field, list_items
 
 logger = logging.getLogger(__name__)
 
@@ -45,16 +46,18 @@ class NotesAgent:
         obj = _extract_json(raw)
         if not isinstance(obj, dict):
             raise ValueError("notes JSON must be an object")
-        key_contributions = obj.get("key_contributions") or []
-        if isinstance(key_contributions, str):
-            key_contributions = [key_contributions]
+        contributions = list_items(obj, "key_contributions", aliases=("key_contribution",), text_key="text")
+        def narrative(name: str) -> str:
+            value = field(obj, name)
+            return str(value or "").strip() if not isinstance(value, (dict, list)) else ""
         return {
-            "summary": str(obj.get("summary") or "").strip(),
-            "key_contributions": [str(item).strip() for item in key_contributions if str(item).strip()],
-            "methodology": str(obj.get("methodology") or "").strip(),
-            "results": str(obj.get("results") or "").strip(),
-            "limitations": str(obj.get("limitations") or "").strip(),
-            "relevance": str(obj.get("relevance") or "").strip(),
+            "summary": narrative("summary"),
+            "key_contributions": [text.strip() for item in contributions
+                                  if isinstance(text := field(item, "text", "name"), str) and text.strip()],
+            "methodology": narrative("methodology"),
+            "results": narrative("results"),
+            "limitations": narrative("limitations"),
+            "relevance": narrative("relevance"),
         }
 
     def _has_content(self, note: dict) -> bool:
