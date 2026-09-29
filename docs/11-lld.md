@@ -151,6 +151,8 @@ Initial retrieval failures return an abstention with a synthetic REVISE verdict.
 
 `QAOrchestrator.answer` writes user and assistant turns, non-note citations (actual claim text, selected quote, nullable similarity), and all loop traces to `verification_iterations`. Each generated/reviewed trace records both model names in `model_used`. Deploy the new nullable-column migration on a backed-up database *before* starting code from this branch; startup fails closed on the older `0005` schema.
 
+When comparing rows across migration backups, derive ordering columns from each table's `PRAGMA table_info` primary-key ordinal, not an assumed `id` column: `auth_sessions.token_hash`, `openalex_consents.user_id`, and `space_memory.space_id` are non-`id` keys. A `0005` to `0006` live preflight once stopped safely after assuming `auth_sessions.id`; the corrected primary-key-aware check passed on both the backup rehearsal and live database before migration.
+
 ## 3. Retrieval pipeline internals
 
 `QueryRewriter.rewrite(question, conversation_context)` only rewrites when referential terms are present. It uses the last two recent turns, each truncated to 200 characters, and returns `[standalone, original]` when the rewrite differs. This replaced a failed naive approach where embedding a full memory blob biased retrieval toward stale topics.
