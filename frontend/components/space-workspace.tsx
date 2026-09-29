@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, Check, ChevronDown, ExternalLink, FileText, Globe, GraduationCap, Library, MessageSquare, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Search, Send, Share2, Sparkles, Trash2, X } from "lucide-react";
 import { api, asList, ApiError } from "@/lib/api";
+import { mapCitationOccurrences } from "@/lib/citation-mapping";
 import type { ChatResponse, Citation, ComparisonReport, ComparisonSummary, ContentHit, DomainTag, IngestJob, JsonValue, Memory, Note, PaperContent, PaperContentChunk, Pin, SearchResult, SourceHealth, SpaceDetail, Turn, VerificationTrail } from "@/lib/types";
 import { cn, dateLabel, isTerminalStatus, shortId, textFromJson } from "@/lib/utils";
 import { Markdown } from "./markdown";
@@ -178,12 +179,11 @@ function ChatTurn({ turn, meta, onCitation }: { turn: Turn; meta?: ChatResponse;
 }
 
 function CitationText({ content, citations, onCitation }: { content: string; citations: Citation[]; onCitation: (citation: Citation) => void }) {
-  const map = new Map(citations.map((citation, index) => [citation.chunk_id, { citation, index: index + 1 }]));
-  const parts = content.split(/(\[[^\]]+\])/g);
+  const { parts, hits } = mapCitationOccurrences(content, citations);
   return <p className="whitespace-pre-wrap leading-7">{parts.map((part, index) => {
     const match = /^\[([^\]]+)\]$/.exec(part);
     if (!match) return <span key={`${part}-${index}`}>{part}</span>;
-    const hit = map.get(match[1]);
+    const hit = hits.get(index);
     if (!hit) return <span key={`${part}-${index}`} className="text-indigo-deep">{part}</span>;
     return <button key={`${part}-${index}`} className="mx-0.5 inline-flex h-5 min-w-5 translate-y-[-0.35em] items-center justify-center rounded-full bg-indigo px-1.5 text-[11px] font-bold text-white shadow-sm" onClick={() => onCitation(hit.citation)} aria-label={`Open citation ${hit.index}`}>{hit.index}</button>;
   })}</p>;
@@ -204,6 +204,7 @@ function CitationPopover({ citation, onClose, paperTitles, onOpenPaper }: { cita
     <blockquote className="rounded-2xl bg-white p-4 font-serif text-lg leading-7 text-ink">
       {citation.quote ? `\u201C${citation.quote}\u201D` : <span className="text-muted">The stored passage for this citation is unavailable. It was recorded before passage capture was added.</span>}
     </blockquote>
+    {citation.claim_text ? <p className="mt-3 text-sm text-muted">Cited claim: {citation.claim_text}</p> : null}
     <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">{facts.map(([label, value]) => <div key={label}><dt className="text-muted">{label}</dt><dd className="break-words">{value}</dd></div>)}</dl>
     {citation.paper_id && paperTitle && onOpenPaper ? <button className="btn mt-5 self-start" onClick={() => { onOpenPaper(citation.paper_id as string); onClose(); }}>Open in paper</button> : null}
   </aside></div>;

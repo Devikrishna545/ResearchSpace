@@ -70,6 +70,8 @@ class CitationDTO(BaseModel):
     page: int | None = None
     section: str | None = None
     quote: str | None = None
+    claim_text: str | None = None
+    match_score: float | None = None
 
 
 class TurnState(BaseModel):

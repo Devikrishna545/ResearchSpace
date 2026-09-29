@@ -100,7 +100,7 @@ for response framing only. A malformed reviewer claim without its own
 
 ### 2.2 Loop driver
 
-`VerificationLoopDriver(retriever, answer_agent, reviewer_agent, controller, trail=None)` exposes `async def run(self, space_id: str, question: str, turn_id: str | None = None, extra_queries: list[str] | None = None)`.
+`VerificationLoopDriver(retriever, answer_agent, reviewer_agent, controller, trail=None, embedder=None)` exposes `async def run(self, space_id: str, question: str, turn_id: str | None = None, extra_queries: list[str] | None = None)`.
 
 Algorithm:
 
@@ -108,21 +108,25 @@ Algorithm:
 2. Retrieve initial evidence inside `asyncio.timeout(self._remaining_seconds(start))`.
 3. Generate a draft with `AnswerAgent.generate(question, evidence, history)`.
 4. Review with `PeerReviewerAgent.review(question, evidence, draft, iteration)`.
-5. Normalize the verdict with `LoopPolicies.prepare_verdict`.
-6. Keep the best draft and its original evidence by highest reviewer score.
+5. Resolve citation IDs, then embed the claim and overlapping evidence windows in one batch (five-second maximum); use the highest-scoring passage both for deterministic grounding and the final citation excerpt. Missing/unavailable embeddings fall back to the original first-200-character excerpt and reviewer judgment with a logged warning.
+6. Keep the draft with the most supported cited claims (then highest reviewer score), together with its original evidence and matching excerpts.
 7. Ask `RefinementController.decide` for the next action.
 8. Persist traces on terminal action.
 9. Return `_answered`, `_finalize_best_effort`, or `_abstain`.
 
 ### 2.3 Acceptance rules and citation validation
 
-`LoopPolicies.is_acceptable` requires threshold score, verdict APPROVED, no UNSUPPORTED, CONTRADICTED, or MISCITED claims, and reviewer coverage for every draft claim. `prepare_verdict` aligns reviewer findings to draft claims by `claim_id`, or by position if counts match, or forces REVISE when the reviewer omitted claims.
+`LoopPolicies.is_acceptable` requires threshold score, verdict APPROVED, no UNSUPPORTED, CONTRADICTED, or MISCITED claims, and reviewer coverage for every draft claim. `prepare_verdict` aligns reviewer findings to draft claims only by `claim_id`; missing or mismatched reviewer IDs force REVISE with UNSUPPORTED findings. Matching counts alone cannot establish claim identity.
 
 `LoopPolicies._resolve_cited_id` checks each cited chunk against current evidence. It repairs only recognizable shorthand such as `chunk1`, `chunk-1`, `c1`, numeric position, or a unique substring. Arbitrary fabricated IDs become MISCITED.
 
+Claims without citations are UNSUPPORTED. An existing cited chunk is MISCITED when its best claim-to-passage cosine is below **0.65**, even if the reviewer approves it; *every* cited chunk must pass. This threshold separates the observed .70-.80 faithful passages from .33-.55 unrelated passages, but semantic similarity is not entailment: an embedding can still favor a relevant-looking false claim. Do not treat a passing score alone as verification. Citation excerpts use roughly 500-character, half-overlapping windows snapped opportunistically to sentence boundaries; the previous first-200-character excerpt remains a candidate. Each resulting `CitationDTO` carries the original claim text and measured score, and `0006_citation_match_score` adds a nullable `citations.match_score` column for new rows. Existing rows are not backfilled.
+
+For an explicitly shared/same/both/similarity question retrieved from multiple papers, each accepted shared finding must cite passages from **at least two distinct papers**. If the model only cites one paper, the claim is MISCITED even when the passage has high cosine. An unapproved shared-finding draft abstains rather than returning a tempting but unsupported best-effort comparison. Reviewer output that does not cover every draft claim yields UNSUPPORTED findings, never unreviewed "supported" findings that could survive best-effort. These checks address attribution and omission, not logical entailment or a named entity's type; jointly cited but false synthesis remains a known limitation.
+
 ### 2.4 ConvergenceGuard and LC mapping
 
-The implemented guard is `Convergence(min_improvement=0.05)`. `has_stalled(history)` returns true after three verdicts if both recent score gains are below 0.05.
+The implemented guard is `Convergence(min_improvement=0.05)`. `has_stalled(history)` returns true after three verdicts if both recent score gains are below 0.05. `has_ungrounded_stall` stops after two verdicts without supported cited claims and less than 0.05 score improvement, avoiding a third expensive synthesis attempt.
 
 | Rule | Code mapping | Notes |
 |---|---|---|
@@ -130,7 +134,7 @@ The implemented guard is `Convergence(min_improvement=0.05)`. `has_stalled(histo
 | LC-2 Acceptance threshold | `is_acceptable`. | Needs score, APPROVED, and no bad claims. |
 | LC-3 Routing | `LoopPolicies.decide`. | UNSUPPORTED re-retrieves; PARTIAL, MISCITED, CONTRADICTED, or REVISE regenerates; REJECT abstains. |
 | LC-4 Feedback carry-forward | `history` passed to `AnswerAgent.generate`. | Prompt receives prior verdicts. |
-| LC-5 Convergence guard | `Convergence.has_stalled`. | Stops with FINALIZE_BEST_EFFORT. |
+| LC-5 Convergence guard | `Convergence.has_stalled` and `has_ungrounded_stall`. | Stops with FINALIZE_BEST_EFFORT. |
 | LC-6 Exhaustion behavior | `_finalize_best_effort`. | Keeps SUPPORTED and PARTIAL claims only. |
 | LC-7 Abstention | `_abstain`. | Returns `Not answerable from the attached papers.` |
 | LC-8 Independence | Separate answer and reviewer prompts/models. | Reviewer temperature is 0.0. |
@@ -141,11 +145,11 @@ The implemented guard is `Convergence(min_improvement=0.05)`. `has_stalled(histo
 
 ### 2.5 Finalizers, timeout, and persistence
 
-`_answered` builds unique `CitationDTO` entries from surviving claims and evidence metadata. `_finalize_best_effort` keeps only SUPPORTED and PARTIAL claims, flags low confidence, or abstains when no claims survive. `_abstain` returns a non-answer and optional evidence titles.
+`_answered` builds claim-specific `CitationDTO` entries from surviving claims and evidence metadata (the same chunk may support two different claims). The UI resolves repeated chunk markers by their occurrence in the answer and displays the corresponding cited claim next to its excerpt. `_finalize_best_effort` keeps only cited SUPPORTED and PARTIAL claims, flags low confidence, or abstains when no cited claims survive; unapproved shared-finding answers always abstain. `_abstain` returns a non-answer, optional evidence titles, and suggests narrowing the question.
 
 Initial retrieval failures return an abstention with a synthetic REVISE verdict. Failures after a best draft exists return best-effort with warning. `LLMUnavailableError` is raised by `OllamaClient.chat`, `chat_stream`, and `embed` wrappers.
 
-`QAOrchestrator.answer` writes user and assistant turns, non-note citations, and all loop traces to `verification_iterations`.
+`QAOrchestrator.answer` writes user and assistant turns, non-note citations (actual claim text, selected quote, nullable similarity), and all loop traces to `verification_iterations`. Each generated/reviewed trace records both model names in `model_used`. Deploy the new nullable-column migration on a backed-up database *before* starting code from this branch; startup fails closed on the older `0005` schema.
 
 ## 3. Retrieval pipeline internals
 
@@ -240,7 +244,7 @@ Schema verified from `backend\data\dev.db` using `PRAGMA table_info`.
 | Table | Columns |
 |---|---|
 | `chunks` | `id VARCHAR PK`, `paper_id VARCHAR FK`, `section VARCHAR`, `page INTEGER`, `ordinal INTEGER`, `text TEXT`, `token_count INTEGER`, `vector_id VARCHAR`, `embedding_json JSON` |
-| `citations` | `id VARCHAR PK`, `turn_id VARCHAR FK`, `chunk_id VARCHAR FK`, `claim_text TEXT`, `ordinal INTEGER`, `paper_id VARCHAR`, `section VARCHAR`, `page INTEGER`, `quote TEXT` |
+| `citations` | `id VARCHAR PK`, `turn_id VARCHAR FK`, `chunk_id VARCHAR FK`, `claim_text TEXT`, `ordinal INTEGER`, `paper_id VARCHAR`, `section VARCHAR`, `page INTEGER`, `quote TEXT`, `match_score FLOAT NULL` |
 | `comparison_reports` | `id VARCHAR PK`, `space_id VARCHAR FK`, `paper_ids JSON`, `matrix JSON`, `commonalities JSON`, `contradictions JSON`, `gaps JSON`, `confidence FLOAT`, `generated_at DATETIME` |
 | `notes` | `id VARCHAR PK`, `space_id VARCHAR FK`, `paper_id VARCHAR FK`, `content TEXT`, `source VARCHAR`, `created_at DATETIME`, `updated_at DATETIME`, `chunk_id VARCHAR FK`, `anchor_quote TEXT`, `anchor_start INTEGER`, `anchor_end INTEGER`, `color VARCHAR` |
 | `paper_profiles` | `id VARCHAR PK`, `paper_id VARCHAR FK UNIQUE`, `problem TEXT`, `method TEXT`, `dataset TEXT`, `metrics TEXT`, `results TEXT`, `limitations TEXT`, `future_work TEXT`, `generated_at DATETIME`, `verified BOOLEAN` |

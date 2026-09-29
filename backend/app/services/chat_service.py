@@ -12,6 +12,7 @@ from app.agents.memory_agent import MemoryAgent
 from app.agents.peer_reviewer_agent import PeerReviewerAgent
 from app.agents.refinement_controller import RefinementController
 from app.llm.model_router import ModelRouter
+from app.llm.model_router import ModelTier
 from app.llm.ollama_client import get_ollama_client
 from app.utils.retry import retry_sqlite_locked
 from app.retrieval.hybrid_retriever import HybridRetriever
@@ -74,7 +75,9 @@ class QAOrchestrator:
         extra_queries = [q for q in rewritten if q != question]
         from app.verification.trail_store import trail
         retriever = NotesAwareRetriever(self._build_retriever(space_id), note_service)
-        driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail)
+        async def embed_citations(texts):
+            return await llm.embed(texts, router.model_for(ModelTier.EMBED))
+        driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail,embedder=embed_citations)
         result=await driver.run(space_id,question,extra_queries=extra_queries)
         async def write_turn():
             async with SessionLocal() as session:
@@ -87,11 +90,10 @@ class QAOrchestrator:
                         # Note-derived evidence has virtual chunk ids and no row in chunks;
                         # keep it in the response but do not violate the citations FK.
                         if citation.chunk_id and not citation.chunk_id.startswith('note-'):
-                            session.add(Citation(id=str(uuid4()),turn_id=result.turn_id,chunk_id=citation.chunk_id,paper_id=citation.paper_id,section=citation.section,page=citation.page,quote=citation.quote,claim_text=citation.quote,ordinal=i))
+                            session.add(Citation(id=str(uuid4()),turn_id=result.turn_id,chunk_id=citation.chunk_id,paper_id=citation.paper_id,section=citation.section,page=citation.page,quote=citation.quote,claim_text=citation.claim_text,match_score=citation.match_score,ordinal=i))
                     for t in result.verification_traces:
                         session.add(VerificationIteration(id=str(uuid4()),turn_id=result.turn_id,iteration=t.iteration,draft_text=t.draft_text,verdict=t.verdict.verdict.value,overall_score=t.verdict.overall_score,claim_findings=[c.model_dump(mode='json') for c in t.verdict.claims],missing_evidence_queries=t.verdict.missing_evidence_queries,action_taken=t.action_taken.value,latency_ms=t.latency_ms,model_used=t.model_used))
         await retry_sqlite_locked(write_turn)
         task = asyncio.create_task(memory.on_turn_complete(space_id, None))
         task.add_done_callback(lambda t: logger.warning("Memory background update failed", exc_info=t.exception()) if t.exception() else None)
         return result
-

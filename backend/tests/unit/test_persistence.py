@@ -187,6 +187,9 @@ class FakeRetriever:
 
 
 class FakeLLM:
+    async def embed(self, texts, model):
+        return [[1.0] for _ in texts]
+
     async def chat(self, messages, model, temperature=0.0, json_format=False):
         if json_format:
             return json.dumps(
@@ -223,11 +226,15 @@ async def test_turns_citations_and_verification_trail_persist(db, monkeypatch):
     assert [turn.role for turn in turns] == ["user", "assistant"]
     assert turns[1].id == result.turn_id
     assert citations[0].turn_id == result.turn_id
+    assert citations[0].claim_text == result.citations[0].claim_text
+    assert citations[0].claim_text != citations[0].quote
+    assert citations[0].match_score == 1.0
 
     shared_trail.memory.clear()
     traces = await shared_trail.get(result.turn_id)
     assert len(traces) == 1
     assert traces[0].verdict.overall_score == 1.0
+    assert traces[0].model_used == f"answer={Settings().ollama_model_medium}; review={Settings().ollama_model_verify}"
 
 
 async def test_ingest_failure_marks_paper_failed(db):

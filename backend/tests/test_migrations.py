@@ -57,10 +57,11 @@ def test_fresh_upgrade_and_scoped_identifiers(db_path):
     run_alembic(db_path, "upgrade", "head")
     names, version, violations = inspect(db_path)
     assert names == set(legacy.m.tables) | {"auth_sessions", "alembic_version", "linkedin_oauth_states", "linkedin_connections", "linkedin_post_attempts", "legacy_claim_audits", "openalex_consents"}
-    assert version == "0005_openalex_consent"
+    assert version == "0006_citation_match_score"
     assert not violations
     with closing(sqlite3.connect(db_path)) as db:
         assert any(row[3] == "chunk_id" and row[2] == "chunks" for row in db.execute("PRAGMA foreign_key_list(notes)"))
+        assert any(row[1] == "match_score" and row[3] == 0 for row in db.execute("PRAGMA table_info(citations)"))
     run_alembic(db_path, "check")
     with closing(sqlite3.connect(db_path)) as db, db:
         for user in ("a", "b"):
@@ -139,7 +140,7 @@ def test_legacy_upgrade_preserves_rows(db_path, older_columns):
         )
     run_alembic(db_path, "upgrade", "head")
     _, version, violations = inspect(db_path)
-    assert version == "0005_openalex_consent"
+    assert version == "0006_citation_match_score"
     assert not violations
     with closing(sqlite3.connect(db_path)) as db, db:
         assert db.execute("SELECT content FROM notes WHERE id='n'").fetchone() == ("Do not lose me",)
@@ -243,7 +244,7 @@ def test_controlled_runner_retains_backup_and_preserves_rows(db_path):
     assert len(backups) == 1
     with closing(sqlite3.connect(backups[0])) as backup, closing(sqlite3.connect(db_path)) as migrated:
         assert backup.execute("SELECT id FROM users").fetchall() == migrated.execute("SELECT id FROM users").fetchall()
-        assert migrated.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0005_openalex_consent"
+        assert migrated.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0006_citation_match_score"
 
 
 @pytest.mark.skipif(not (BACKEND / "data" / "legacy-backup.db").exists(), reason="Local real-db copy is not distributed with source")

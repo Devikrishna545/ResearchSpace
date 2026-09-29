@@ -14,8 +14,14 @@ def test_acceptance_requires_reviewer_claim_coverage():
     evidence=EvidenceSet(chunks=[ScoredChunk(chunk_id='e1',text='evidence')])
     empty=ReviewVerdict(verdict=VerdictType.APPROVED,overall_score=0.95,claims=[])
     omitted=ReviewVerdict(verdict=VerdictType.APPROVED,overall_score=0.95,claims=[ClaimFinding(claim_id='c1',status=ClaimStatus.SUPPORTED)])
+    wrong_ids=ReviewVerdict(verdict=VerdictType.APPROVED,overall_score=0.95,claims=[
+        ClaimFinding(claim_id='different-1',status=ClaimStatus.SUPPORTED),
+        ClaimFinding(claim_id='different-2',status=ClaimStatus.SUPPORTED),
+    ])
     assert p.decide(empty,1,1,[],Convergence(),draft,evidence)==LoopAction.REGENERATE
     assert p.decide(omitted,1,1,[],Convergence(),draft,evidence)==LoopAction.REGENERATE
+    assert all(f.status==ClaimStatus.UNSUPPORTED for f in p.prepare_verdict(omitted,draft,evidence).claims)
+    assert all(f.status==ClaimStatus.UNSUPPORTED for f in p.prepare_verdict(wrong_ids,draft,evidence).claims)
 def test_unknown_cited_chunk_is_deterministically_miscited():
     p=LoopPolicies(3,20000,0.9)
     draft=Draft(text='a',claims=[Claim(claim_id='c1',text='a',cited_chunk_ids=['missing'])])
@@ -33,3 +39,42 @@ def test_oscillation_stops():
     h=[verdict(0.50,ClaimStatus.PARTIAL,VerdictType.REVISE),verdict(0.52,ClaimStatus.PARTIAL,VerdictType.REVISE),verdict(0.53,ClaimStatus.PARTIAL,VerdictType.REVISE)]
     assert Convergence().has_stalled(h)
     assert LoopPolicies(max_iterations=5).decide(h[-1],3,1,h,Convergence())==LoopAction.FINALIZE_BEST_EFFORT
+
+def test_missing_citation_is_not_approved():
+    p=LoopPolicies()
+    draft=Draft(text='unsupported assertion',claims=[Claim(claim_id='c1',text='unsupported assertion')])
+    approved=verdict(0.99)
+    prepared=p.prepare_verdict(approved,draft,EvidenceSet(chunks=[ScoredChunk(chunk_id='e1',text='evidence')]))
+    assert prepared.claims[0].status==ClaimStatus.UNSUPPORTED
+
+def test_empty_claim_list_is_not_approved_by_high_review_score():
+    prepared=LoopPolicies().prepare_verdict(verdict(0.99),Draft(text='Generic answer with no claims.'),EvidenceSet())
+    assert prepared.verdict==VerdictType.REVISE
+    assert prepared.claims==[]
+
+def test_grounding_threshold_is_applied_to_every_cited_chunk():
+    p=LoopPolicies()
+    draft=Draft(text='claim',claims=[Claim(claim_id='c1',text='claim',cited_chunk_ids=['e1','e2'])])
+    evidence=EvidenceSet(chunks=[ScoredChunk(chunk_id='e1',text='match'),ScoredChunk(chunk_id='e2',text='unrelated')])
+    prepared=p.prepare_verdict(verdict(0.99),draft,evidence,{('c1','e1'):('match',0.8),('c1','e2'):('unrelated',0.4)})
+    assert prepared.claims[0].status==ClaimStatus.MISCITED
+    assert prepared.claims[0].issue
+
+def test_shared_finding_cannot_be_supported_by_one_paper():
+    p=LoopPolicies()
+    evidence=EvidenceSet(chunks=[
+        ScoredChunk(chunk_id='e1',paper_id='word2vec',text='Google News dataset'),
+        ScoredChunk(chunk_id='e2',paper_id='glove',text='Wikipedia dataset'),
+    ])
+    draft=Draft(text='Both papers use Google News [e1]',claims=[
+        Claim(claim_id='c1',text='Both papers use Google News',cited_chunk_ids=['e1'])])
+    prepared=p.prepare_verdict(verdict(0.98),draft,evidence,{('c1','e1'):('Google News dataset',0.8)},require_joint_evidence=True)
+    assert prepared.claims[0].status==ClaimStatus.MISCITED
+    assert 'both papers' in prepared.claims[0].issue
+    assert p.decide(prepared,1,1,[],Convergence(),draft,evidence,require_joint_evidence=True)==LoopAction.REGENERATE
+
+def test_empty_cited_passage_cannot_support_claim_without_embeddings():
+    p=LoopPolicies()
+    draft=Draft(text='claim [e1]',claims=[Claim(claim_id='c1',text='claim [e1]',cited_chunk_ids=['e1'])])
+    prepared=p.prepare_verdict(verdict(0.99),draft,EvidenceSet(chunks=[ScoredChunk(chunk_id='e1',text='  ')]))
+    assert prepared.claims[0].status==ClaimStatus.MISCITED

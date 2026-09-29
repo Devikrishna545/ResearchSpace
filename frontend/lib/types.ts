@@ -12,7 +12,7 @@ export interface Pin { id: string; title: string; doi?: string | null; arxiv_id?
 export interface SpaceSummary { id: string; name: string; status?: string; pin_count?: number; pins?: Pin[]; memory_summary?: string | null; updated_at?: string | null; created_at?: string | null }
 export interface SpaceDetail extends SpaceSummary { pins: Pin[]; memory_summary?: string | null }
 
-export interface Citation { chunk_id: string; quote?: string | null; paper_id?: string | null; page?: number | string | null; section?: string | null }
+export interface Citation { chunk_id: string; quote?: string | null; claim_text?: string | null; match_score?: number | null; paper_id?: string | null; page?: number | string | null; section?: string | null }
 export interface Turn { id: string; role: "user" | "assistant" | string; content: string; created_at?: string; citations?: Citation[] }
 export interface ChatResponse { turn_id: string; answer: string; citations: Citation[]; confidence?: number | null; iterations?: number | null; verified?: boolean | null; low_confidence_warning?: string | null; verification_url?: string | null }
 
