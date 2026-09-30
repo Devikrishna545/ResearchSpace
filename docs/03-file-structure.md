@@ -255,6 +255,7 @@ backend/
 │   │   ├── search_service.py
 │   │   ├── paper_service.py
 │   │   ├── chat_service.py
+│   │   ├── chat_session_service.py   # chat sessions, mentions, compression
 │   │   ├── note_service.py
 │   │   ├── comparison_service.py
 │   │   ├── export_service.py

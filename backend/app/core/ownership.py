@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.core.auth import current_user, owner_id
 from app.core.dependencies import SessionLocal
+from app.models.chat_session import ChatSession
 from app.models.chunk import Chunk
 from app.models.comparison_report import ComparisonReport
 from app.models.note import Note
@@ -35,7 +36,7 @@ async def require_owned_resources(request: Request, user: User = Depends(current
                 owned_paper = owned_paper.where(Pin.space_id == space_id)
             if not await db.scalar(owned_paper.limit(1)):
                 raise HTTPException(404, "Resource not found")
-        for key, model in (("note_id", Note), ("report_id", ComparisonReport), ("turn_id", Turn)):
+        for key, model in (("note_id", Note), ("report_id", ComparisonReport), ("turn_id", Turn), ("session_id", ChatSession)):
             if ids.get(key) and not await db.scalar(
                 select(model.id).join(ResearchSpace, model.space_id == ResearchSpace.id)
                 .where(model.id == ids[key], ResearchSpace.user_id == user.id).limit(1)

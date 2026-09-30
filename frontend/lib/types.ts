@@ -13,8 +13,14 @@ export interface SpaceSummary { id: string; name: string; status?: string; pin_c
 export interface SpaceDetail extends SpaceSummary { pins: Pin[]; memory_summary?: string | null }
 
 export interface Citation { chunk_id: string; quote?: string | null; claim_text?: string | null; match_score?: number | null; paper_id?: string | null; page?: number | string | null; section?: string | null }
-export interface Turn { id: string; role: "user" | "assistant" | string; content: string; created_at?: string; citations?: Citation[] }
-export interface ChatResponse { turn_id: string; answer: string; citations: Citation[]; confidence?: number | null; iterations?: number | null; verified?: boolean | null; low_confidence_warning?: string | null; verification_url?: string | null }
+export interface SessionMention { id: string; title: string }
+export interface Turn { id: string; role: "user" | "assistant" | string; content: string; created_at?: string; citations?: Citation[]; session_id?: string | null; mentions?: SessionMention[] }
+export interface ChatResponse { turn_id: string; answer: string; citations: Citation[]; confidence?: number | null; iterations?: number | null; verified?: boolean | null; low_confidence_warning?: string | null; verification_url?: string | null; session_id?: string | null }
+export type ChatSessionStatus = "active" | "archived" | "all";
+export interface ChatSession { id: string; space_id: string; title: string; pinned: boolean; archived: boolean; summary?: string | null; summary_turn_count: number; summary_updated_at?: string | null; turn_count: number; last_message?: string | null; match?: string | null; created_at?: string | null; updated_at?: string | null }
+export interface ChatSessionUpdate { title?: string; pinned?: boolean; archived?: boolean }
+/** What the paper reader should open: a paper, optionally focused on a note or a cited passage. */
+export interface ReaderTarget { paperId: string; noteId?: string; chunkId?: string | null; quote?: string | null }
 
 export interface RawPaperRecord { source: string; title: string; authors?: string[]; year?: number | null; venue?: string | null; abstract?: string | null; doi?: string | null; arxiv_id?: string | null; pmid?: string | null; openalex_id?: string | null; citation_count?: number | null; oa_status?: string | null; pdf_url?: string | null; url?: string | null; raw_payload?: JsonValue }
 export interface SearchResult { paper: RawPaperRecord; score?: number | null; rank_explanation?: string | null }
@@ -35,7 +41,7 @@ export interface PaperContentChunk { chunk_id: string; ordinal: number; section?
 export interface PaperContentMeta { id: string; title: string; authors: string[]; year?: number | null; venue?: string | null; doi?: string | null; arxiv_id?: string | null; source?: string | null; url?: string | null; pdf_url?: string | null; local_pdf_available?: boolean; ingest_status?: string | null }
 export interface PaperContent { paper: PaperContentMeta; chunks: PaperContentChunk[] }
 export interface Memory { space_id?: string; rolling_summary?: string | null; findings?: string[]; open_questions?: string[]; updated_at?: string | null }
-export interface ContentHit { type: "turn" | "note" | string; id: string; snippet: string; created_at?: string | null }
+export interface ContentHit { type: "turn" | "note" | string; id: string; snippet: string; created_at?: string | null; session_id?: string | null }
 
 export interface ClaimFinding { claim_id?: string; claim_text?: string; status?: string; cited_chunk_ids?: string[]; evidence_quote?: string | null; issue?: string | null; suggested_correction?: string | null }
 export interface Verdict { verdict?: string; overall_score?: number | null; claims?: ClaimFinding[]; global_feedback?: string | null }

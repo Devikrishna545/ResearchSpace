@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.core.dependencies import SessionLocal
@@ -19,6 +20,7 @@ from app.retrieval.hybrid_retriever import HybridRetriever
 from app.retrieval.query_rewriter import QueryRewriter
 from app.retrieval.sparse_search import SparseSearch
 from app.services import ingest_store
+from app.services.chat_session_service import ChatSessionService, strip_mentions
 from app.services.memory_service import MemoryService
 from app.services.note_service import NoteService
 from app.verification.loop import VerificationLoopDriver
@@ -57,34 +59,44 @@ class QAOrchestrator:
         llm=get_ollama_client()
         async def embed(texts): return await llm.embed(texts,self.settings.ollama_model_embed)
         return HybridRetriever(dense=ingest_store.vector_store,sparse=SparseSearch(ingest_store.get_chunks(space_id)),embedder=embed)
-    async def answer(self,space_id,question):
+    async def answer(self,space_id,question,session_id=None,mentioned_session_ids=None):
+        asked_at=datetime.now(timezone.utc)
         async with SessionLocal() as session:
             await ensure_space_owned(session, space_id)
         llm=get_ollama_client(); router=ModelRouter(self.settings)
         # Keep service modules on the same SessionLocal object so test fixtures and
         # app startup wiring share one database/session factory.
-        from app.services import memory_service as memory_module, note_service as note_module
+        from app.services import memory_service as memory_module, note_service as note_module, chat_session_service as sessions_module
         memory_module.SessionLocal = SessionLocal
         note_module.SessionLocal = SessionLocal
+        sessions_module.SessionLocal = SessionLocal
+        sessions = ChatSessionService()
+        chat_session = await sessions.resolve_for_chat(space_id, session_id)
+        referenced = await sessions.mention_context(space_id, list(mentioned_session_ids or []), exclude=chat_session.id)
+        mentions = [{'id': ref.session_id, 'title': ref.title} for ref in referenced]
+        grounded_question = strip_mentions(question, [ref.title for ref in referenced])
         memory = MemoryService(agent=MemoryAgent(llm=llm, router=router), settings=None)
         note_service = NoteService()
-        context = await memory.get_context(space_id, budget_tokens=800)
+        context = await memory.get_context(space_id, budget_tokens=800, session_id=chat_session.id, referenced_sessions=referenced)
         # Use rolling memory for query rewriting only. The answer prompt stays strictly
         # evidence-grounded to preserve the verification/citation contract.
-        rewritten = await QueryRewriter(llm=llm, router=router).rewrite(question, context)
-        extra_queries = [q for q in rewritten if q != question]
+        rewritten = await QueryRewriter(llm=llm, router=router).rewrite(grounded_question, context)
+        extra_queries = [q for q in rewritten if q != grounded_question]
         from app.verification.trail_store import trail
         retriever = NotesAwareRetriever(self._build_retriever(space_id), note_service)
         async def embed_citations(texts):
             return await llm.embed(texts, router.model_for(ModelTier.EMBED))
         driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail,embedder=embed_citations)
-        result=await driver.run(space_id,question,extra_queries=extra_queries)
+        result=await driver.run(space_id,grounded_question,extra_queries=extra_queries)
+        result.session_id=chat_session.id
         async def write_turn():
             async with SessionLocal() as session:
                 async with session.begin():
                     await ensure_space_owned(session, space_id)
-                    session.add(Turn(id=str(uuid4()),space_id=space_id,role='user',content=question))
-                    session.add(Turn(id=result.turn_id,space_id=space_id,role='assistant',content=result.answer))
+                    answered_at=max(datetime.now(timezone.utc),asked_at+timedelta(microseconds=1))
+                    session.add(Turn(id=str(uuid4()),space_id=space_id,session_id=chat_session.id,role='user',content=question,mentions=mentions or None,created_at=asked_at))
+                    session.add(Turn(id=result.turn_id,space_id=space_id,session_id=chat_session.id,role='assistant',content=result.answer,created_at=answered_at))
+                    await sessions.record_activity(session, chat_session.id, grounded_question)
                     await session.flush()
                     for i,citation in enumerate(result.citations):
                         # Note-derived evidence has virtual chunk ids and no row in chunks;

@@ -24,17 +24,29 @@ class ConversationTurnDTO(BaseModel):
     created_at: str | None = None
 
 
+class ReferencedSessionDTO(BaseModel):
+    """Another chat session the user @-mentioned in the current question."""
+    session_id: str
+    title: str
+    summary: str | None = None
+    recent_turns: list[ConversationTurnDTO] = Field(default_factory=list)
+
+
 class ConversationContext(BaseModel):
     recent_turns: list[ConversationTurnDTO] = Field(default_factory=list)
     rolling_summary: str | None = None
     recalled_turns: list[ConversationTurnDTO] = Field(default_factory=list)
     findings: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+    session_summary: str | None = None
+    referenced_sessions: list[ReferencedSessionDTO] = Field(default_factory=list)
 
     def to_prompt(self) -> str:
         parts = []
         if self.rolling_summary:
             parts.append(f"Summary: {self.rolling_summary}")
+        if self.session_summary:
+            parts.append(f"Earlier in this conversation: {self.session_summary}")
         if self.findings:
             parts.append("Findings: " + "; ".join(self.findings[:8]))
         if self.open_questions:
@@ -45,6 +57,9 @@ class ConversationContext(BaseModel):
         if self.recalled_turns:
             recalled = " ".join(f"{turn.role}: {turn.content}" for turn in self.recalled_turns[:4])
             parts.append("Relevant older turns: " + recalled)
+        for ref in self.referenced_sessions:
+            body = ref.summary or " ".join(f"{turn.role}: {turn.content}" for turn in ref.recent_turns)
+            parts.append(f'Referenced conversation "{ref.title}": {body}')
         return "\n".join(parts)
 
     def __str__(self) -> str:
@@ -95,6 +110,7 @@ class AnsweredTurn(BaseModel):
     verified: bool = False
     low_confidence_warning: str | None = None
     verification_url: str | None = None
+    session_id: str | None = None
     verification_traces: list['LoopTrace'] = Field(default_factory=list, exclude=True)
 
 

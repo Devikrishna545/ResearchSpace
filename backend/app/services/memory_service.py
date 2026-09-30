@@ -10,9 +10,10 @@ from app.core.exceptions import LLMUnavailableError
 from app.llm.model_router import ModelRouter
 from app.llm.ollama_client import get_ollama_client
 from app.memory.recall import keyword_recall
+from app.models.chat_session import ChatSession
 from app.models.space_memory import SpaceMemory
 from app.models.turn import Turn
-from app.schemas.chat import ConversationContext, ConversationTurnDTO
+from app.schemas.chat import ConversationContext, ConversationTurnDTO, ReferencedSessionDTO
 from app.utils.retry import retry_sqlite_locked
 
 logger = logging.getLogger(__name__)
@@ -30,15 +31,20 @@ class MemoryService:
         self.summary_threshold = summary_threshold
         self.recent_limit = recent_limit
 
-    async def get_context(self, space_id: str, budget_tokens: int = 800) -> ConversationContext:
+    async def get_context(self, space_id: str, budget_tokens: int = 800, session_id: str | None = None,
+                          referenced_sessions: list[ReferencedSessionDTO] | None = None) -> ConversationContext:
         async with SessionLocal() as session:
             await ensure_space_owned(session, space_id)
         try:
+            # A session-scoped question only sees its own thread, so a fresh chat is not
+            # rewritten against another conversation's recent turns.
+            scope = Turn.session_id == session_id if session_id else Turn.space_id == space_id
             async with SessionLocal() as session:
                 memory = await session.get(SpaceMemory, space_id)
-                recent = (await session.execute(select(Turn).where(Turn.space_id == space_id).order_by(Turn.created_at.desc()).limit(self.recent_limit))).scalars().all()
+                recent = (await session.execute(select(Turn).where(scope).order_by(Turn.created_at.desc()).limit(self.recent_limit))).scalars().all()
                 recent = list(reversed(recent))
-                older = (await session.execute(select(Turn).where(Turn.space_id == space_id).order_by(Turn.created_at.desc()).offset(self.recent_limit).limit(50))).scalars().all()
+                older = (await session.execute(select(Turn).where(scope).order_by(Turn.created_at.desc()).offset(self.recent_limit).limit(50))).scalars().all()
+                chat_session = await session.get(ChatSession, session_id) if session_id else None
             recalled = keyword_recall(list(reversed(older)), recent, limit=4)
             context = ConversationContext(
                 recent_turns=[self._turn_dto(t) for t in recent],
@@ -46,11 +52,13 @@ class MemoryService:
                 recalled_turns=recalled,
                 findings=list(memory.findings or []) if memory else [],
                 open_questions=list(memory.open_questions or []) if memory else [],
+                session_summary=chat_session.summary if chat_session else None,
+                referenced_sessions=list(referenced_sessions or []),
             )
             return self._trim(context, budget_tokens)
         except Exception:
             logger.warning("Conversation memory lookup failed", exc_info=True)
-            return ConversationContext()
+            return ConversationContext(referenced_sessions=list(referenced_sessions or []))
 
     async def on_turn_complete(self, space_id: str, turns=None) -> None:
         async with SessionLocal() as session:

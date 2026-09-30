@@ -29,7 +29,9 @@ class QueryRewriter:
         self.prompts = prompts or PromptLoader()
 
     async def rewrite(self, question: str, conversation_context: ConversationContext | str | None = None) -> list[str]:
-        if not conversation_context or not self._needs_rewrite(question):
+        referenced = list(getattr(conversation_context, "referenced_sessions", None) or [])
+        # An @-mentioned conversation is an explicit reference, even without pronouns.
+        if not conversation_context or not (referenced or self._needs_rewrite(question)):
             return [question]
         recent = self._recent_exchange(conversation_context)
         if not recent:
@@ -57,11 +59,18 @@ class QueryRewriter:
 
     def _recent_exchange(self, context) -> str:
         """Only the last couple of turns, truncated — never the whole memory blob."""
+        parts = []
+        for ref in list(getattr(context, "referenced_sessions", None) or [])[:3]:
+            ref_turns = list(getattr(ref, "recent_turns", None) or [])
+            gist = getattr(ref, "summary", None) or " ".join(
+                f"{getattr(turn, 'role', 'user')}: {getattr(turn, 'content', turn)}" for turn in ref_turns[-2:]
+            )
+            if gist:
+                parts.append(f'referenced conversation "{getattr(ref, "title", "")}": {str(gist)[:MAX_REWRITE_CHARS]}')
         turns = list(getattr(context, "recent_turns", None) or [])
-        if not turns:
+        if not turns and not parts:
             text = context if isinstance(context, str) else ""
             return text[-MAX_REWRITE_CHARS:].strip()
-        parts = []
         for turn in turns[-2:]:
             role = getattr(turn, "role", "user")
             content = str(getattr(turn, "content", turn))[:MAX_REWRITE_CHARS]

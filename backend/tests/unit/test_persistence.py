@@ -485,3 +485,51 @@ async def test_arxiv_identifier_dedupe_without_version(db):
     async with db() as session:
         stored = await session.scalar(select(Paper.arxiv_id))
     assert stored == "2401.12345"
+
+
+async def test_background_pin_returns_before_ingest_and_bulk_unpin_is_owner_scoped(db):
+    import asyncio
+    from app.services import paper_service as paper_module
+
+    space = await SpaceService().create("Background")
+    service = PaperService()
+    gate = asyncio.Event()
+
+    class GatedEmbedder(FakeEmbedder):
+        async def embed(self, texts, model):
+            await gate.wait()
+            return await super().embed(texts, model)
+
+    service.llm = GatedEmbedder()
+    records = [RawPaperRecord(source="test", title=f"Paper {i}", abstract=f"Abstract {i} has enough words for a chunk.", doi=f"10.1/bg{i}") for i in range(3)]
+    jobs = [await service.pin_and_ingest_background(str(space.id), record) for record in records]
+    assert {job.status for job in jobs} == {"QUEUED"}
+    detail = await SpaceService().get(str(space.id))
+    assert {pin["id"] for pin in detail["pins"]} == {job.paper_id for job in jobs}
+    assert all(status in {"QUEUED", "CHUNKING", "EMBEDDING"} for status in [await service.get_status(job.paper_id) for job in jobs])
+
+    gate.set()
+    for _ in range(100):
+        if not paper_module._background_ingests:
+            break
+        await asyncio.sleep(0.01)
+    # Abstract-only records finish as DEGRADED (readable but not full text).
+    assert [await service.get_status(job.paper_id) for job in jobs] == ["DEGRADED"] * 3
+    assert {c.paper_id for c in ingest_store.get_chunks(str(space.id))} == {job.paper_id for job in jobs}
+
+    again = await service.pin_and_ingest_background(str(space.id), records[0])
+    assert again.status == "DEGRADED" and again.paper_id == jobs[0].paper_id
+    await asyncio.gather(*list(paper_module._background_ingests))
+
+    removed = await service.unpin_many(str(space.id), [jobs[0].paper_id, jobs[1].paper_id, jobs[0].paper_id, "not-pinned"])
+    assert sorted(removed["unpinned"]) == sorted([jobs[0].paper_id, jobs[1].paper_id])
+    assert {c.paper_id for c in ingest_store.get_chunks(str(space.id))} == {jobs[2].paper_id}
+    async with db() as session:
+        assert await session.scalar(select(func.count()).select_from(Pin)) == 1
+    token = _active_user_id.set("intruder")
+    try:
+        assert (await service.unpin_many(str(space.id), [jobs[2].paper_id]))["unpinned"] == []
+    finally:
+        _active_user_id.reset(token)
+    async with db() as session:
+        assert await session.scalar(select(func.count()).select_from(Pin)) == 1

@@ -8,6 +8,7 @@ from app.models.research_space import *
 from app.models.paper import *
 from app.models.pin import *
 from app.models.chunk import *
+from app.models.chat_session import *
 from app.models.turn import *
 from app.models.citation import *
 from app.models.verification_iteration import *

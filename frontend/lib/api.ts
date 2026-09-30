@@ -1,4 +1,4 @@
-import type { ChatResponse, ComparisonReport, ComparisonSummary, ContentHit, DomainTag, HealthStatus, IngestJob, JsonValue, ListResponse, Memory, ModelInfo, Note, NoteCreate, PaperContent, PaperStatus, RawPaperRecord, SearchResponse, SpaceDetail, SpaceSummary, Turn, VerificationTrail } from "./types";
+import type { ChatResponse, ChatSession, ChatSessionStatus, ChatSessionUpdate, ComparisonReport, ComparisonSummary, ContentHit, DomainTag, HealthStatus, IngestJob, JsonValue, ListResponse, Memory, ModelInfo, Note, NoteCreate, PaperContent, PaperStatus, RawPaperRecord, SearchResponse, SpaceDetail, SpaceSummary, Turn, VerificationTrail } from "./types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8321").replace(/\/$/, "");
 export type AuthUser = { id: string; email: string; is_admin?: boolean; role?: string };
@@ -129,11 +129,20 @@ export const api = {
   unarchiveSpace: (id: string) => request<SpaceSummary>(`/v1/spaces/${enc(id)}/unarchive`, { method: "POST" }),
   duplicateSpace: (id: string, copy_notes: boolean, name?: string) => request<SpaceSummary>(`/v1/spaces/${enc(id)}/duplicate`, { method: "POST", body: JSON.stringify({ copy_notes, name }) }),
   turns: (id: string, limit = 100) => request<ListResponse<Turn>>(`/v1/spaces/${enc(id)}/turns?limit=${limit}`),
-  chat: (id: string, question: string) => request<ChatResponse>(`/v1/spaces/${enc(id)}/chat`, { method: "POST", body: JSON.stringify({ question }) }),
+  chat: (id: string, question: string, options: { sessionId?: string | null; mentionedSessionIds?: string[] } = {}) =>
+    request<ChatResponse>(`/v1/spaces/${enc(id)}/chat`, { method: "POST", body: JSON.stringify({ question, session_id: options.sessionId ?? null, mentioned_session_ids: options.mentionedSessionIds ?? [] }) }),
+  chatSessions: (id: string, status: ChatSessionStatus = "active", q?: string) => request<ChatSession[]>(`/v1/spaces/${enc(id)}/chat-sessions?status=${status}${q?.trim() ? `&q=${enc(q.trim())}` : ""}`),
+  createChatSession: (id: string, title?: string) => request<ChatSession>(`/v1/spaces/${enc(id)}/chat-sessions`, { method: "POST", body: JSON.stringify({ title: title ?? null }) }),
+  chatSession: (sessionId: string) => request<ChatSession>(`/v1/chat-sessions/${enc(sessionId)}`),
+  updateChatSession: (sessionId: string, update: ChatSessionUpdate) => request<ChatSession>(`/v1/chat-sessions/${enc(sessionId)}`, { method: "PATCH", body: JSON.stringify(update) }),
+  deleteChatSession: (sessionId: string) => request<JsonValue>(`/v1/chat-sessions/${enc(sessionId)}`, { method: "DELETE" }),
+  chatSessionTurns: (sessionId: string, limit = 200) => request<Turn[]>(`/v1/chat-sessions/${enc(sessionId)}/turns?limit=${limit}`),
+  compressChatSession: (sessionId: string) => request<ChatSession>(`/v1/chat-sessions/${enc(sessionId)}/compress`, { method: "POST" }),
   verification: (turnId: string) => request<VerificationTrail>(`/v1/turns/${enc(turnId)}/verification`),
   domainTags: () => request<DomainTag[]>("/v1/search/tags"),
   search: (id: string, query: string, include_web = false) => request<SearchResponse>(`/v1/spaces/${enc(id)}/search`, { method: "POST", body: JSON.stringify({ query, include_web }) }),
-  pinPaper: (id: string, paper: RawPaperRecord) => request<IngestJob>(`/v1/spaces/${enc(id)}/papers`, { method: "POST", body: JSON.stringify({ ...paper, raw_payload: paper.raw_payload && typeof paper.raw_payload === "object" ? paper.raw_payload : {} }) }),
+  pinPaper: (id: string, paper: RawPaperRecord, background = false) => request<IngestJob>(`/v1/spaces/${enc(id)}/papers${background ? "?background=true" : ""}`, { method: "POST", body: JSON.stringify({ ...paper, raw_payload: paper.raw_payload && typeof paper.raw_payload === "object" ? paper.raw_payload : {} }) }),
+  unpinPapers: (id: string, paper_ids: string[]) => request<{ space_id: string; unpinned: string[] }>(`/v1/spaces/${enc(id)}/papers/unpin`, { method: "POST", body: JSON.stringify({ paper_ids }) }),
   uploadPaper,
   uploadedFileUrl: (paperId: string) => `${API_BASE}/v1/papers/${enc(paperId)}/file`,
   captureWeb: (id: string, url: string, title?: string | null, content?: string | null) => request<IngestJob>(`/v1/spaces/${enc(id)}/web-captures`, { method: "POST", body: JSON.stringify({ url, title, content }) }),
@@ -147,7 +156,13 @@ export const api = {
   updateNote: (noteId: string, content: string) => request<Note>(`/v1/notes/${enc(noteId)}`, { method: "PUT", body: JSON.stringify({ content }) }),
   deleteNote: (noteId: string) => request<JsonValue>(`/v1/notes/${enc(noteId)}`, { method: "DELETE" }),
   autoNote: (id: string, paperId: string, refresh: boolean) => request<Note>(`/v1/spaces/${enc(id)}/papers/${enc(paperId)}/notes/auto?refresh=${refresh}`, { method: "POST" }),
-  paperContent: (paperId: string, spaceId?: string) => request<PaperContent>(`/v1/papers/${enc(paperId)}/content${spaceId ? `?space_id=${enc(spaceId)}` : ""}`),
+  paperContent: (paperId: string, spaceId?: string, limit?: number) => {
+    const params = new URLSearchParams();
+    if (spaceId) params.set("space_id", spaceId);
+    if (limit) params.set("limit", String(limit));
+    const query = params.toString();
+    return request<PaperContent>(`/v1/papers/${enc(paperId)}/content${query ? `?${query}` : ""}`);
+  },
   annotations: (id: string, paperId: string) => request<ListResponse<Note>>(`/v1/spaces/${enc(id)}/papers/${enc(paperId)}/annotations`),
   memory: (id: string) => request<Memory>(`/v1/spaces/${enc(id)}/memory`),
   searchContent: (id: string, q: string) => request<ListResponse<ContentHit>>(`/v1/spaces/${enc(id)}/search-content?q=${enc(q)}`)

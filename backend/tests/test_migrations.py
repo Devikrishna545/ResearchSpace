@@ -14,6 +14,9 @@ import pytest
 from sqlalchemy import create_engine
 
 
+HEAD = "0007_chat_sessions"
+
+
 BACKEND = Path(__file__).resolve().parents[1]
 REVISION = BACKEND / "alembic" / "versions" / "0001_legacy_baseline.py"
 spec = importlib.util.spec_from_file_location("legacy_baseline", REVISION)
@@ -56,8 +59,8 @@ def inspect(path):
 def test_fresh_upgrade_and_scoped_identifiers(db_path):
     run_alembic(db_path, "upgrade", "head")
     names, version, violations = inspect(db_path)
-    assert names == set(legacy.m.tables) | {"auth_sessions", "alembic_version", "linkedin_oauth_states", "linkedin_connections", "linkedin_post_attempts", "legacy_claim_audits", "openalex_consents"}
-    assert version == "0006_citation_match_score"
+    assert names == set(legacy.m.tables) | {"auth_sessions", "alembic_version", "linkedin_oauth_states", "linkedin_connections", "linkedin_post_attempts", "legacy_claim_audits", "openalex_consents", "chat_sessions"}
+    assert version == HEAD
     assert not violations
     with closing(sqlite3.connect(db_path)) as db:
         assert any(row[3] == "chunk_id" and row[2] == "chunks" for row in db.execute("PRAGMA foreign_key_list(notes)"))
@@ -140,7 +143,7 @@ def test_legacy_upgrade_preserves_rows(db_path, older_columns):
         )
     run_alembic(db_path, "upgrade", "head")
     _, version, violations = inspect(db_path)
-    assert version == "0006_citation_match_score"
+    assert version == HEAD
     assert not violations
     with closing(sqlite3.connect(db_path)) as db, db:
         assert db.execute("SELECT content FROM notes WHERE id='n'").fetchone() == ("Do not lose me",)
@@ -244,7 +247,7 @@ def test_controlled_runner_retains_backup_and_preserves_rows(db_path):
     assert len(backups) == 1
     with closing(sqlite3.connect(backups[0])) as backup, closing(sqlite3.connect(db_path)) as migrated:
         assert backup.execute("SELECT id FROM users").fetchall() == migrated.execute("SELECT id FROM users").fetchall()
-        assert migrated.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0006_citation_match_score"
+        assert migrated.execute("SELECT version_num FROM alembic_version").fetchone()[0] == HEAD
 
 
 @pytest.mark.skipif(not (BACKEND / "data" / "legacy-backup.db").exists(), reason="Local real-db copy is not distributed with source")
@@ -262,4 +265,28 @@ def test_real_legacy_backup_upgrade_on_disposable_copy(db_path):
         assert db.execute("SELECT * FROM notes ORDER BY id").fetchall() == notes_before
         assert len(db.execute("PRAGMA foreign_key_check").fetchall()) == 17
         assert any(row[3] == "chunk_id" and row[2] == "chunks" for row in db.execute("PRAGMA foreign_key_list(notes)"))
+    run_alembic(db_path, "check")
+
+
+def test_existing_turns_become_one_chat_session_per_space(db_path):
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    legacy.m.create_all(engine)
+    engine.dispose()
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("INSERT INTO research_spaces(id,name,status,created_at,updated_at) VALUES ('s','Space','active','2026-01-01','2026-01-01')")
+        db.execute("INSERT INTO research_spaces(id,name,status,created_at,updated_at) VALUES ('quiet','No chat','active','2026-01-01','2026-01-01')")
+        db.execute("INSERT INTO turns(id,space_id,role,content,created_at) VALUES ('q1','s','user','  What does   the evidence say about retrieval augmented generation in low-resource settings?','2026-01-01 10:00:00')")
+        db.execute("INSERT INTO turns(id,space_id,role,content,created_at) VALUES ('a1','s','assistant','Answer','2026-01-01 10:00:01')")
+        db.execute("INSERT INTO turns(id,space_id,role,content,created_at) VALUES ('orphan','gone','user','Lost space','2026-01-01')")
+        original = db.execute("PRAGMA foreign_key_check").fetchall()
+    run_alembic(db_path, "upgrade", "head")
+    with closing(sqlite3.connect(db_path)) as db:
+        sessions = db.execute("SELECT id,space_id,title,pinned,archived,summary_turn_count FROM chat_sessions").fetchall()
+        assert len(sessions) == 1
+        session_id, space_id, title, pinned, archived, covered = sessions[0]
+        assert (space_id, pinned, archived, covered) == ("s", 0, 0, 0)
+        assert title.startswith("What does the evidence say") and len(title) <= 60
+        assert db.execute("SELECT id,session_id FROM turns ORDER BY id").fetchall() == [("a1", session_id), ("orphan", None), ("q1", session_id)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == original
+        assert any(row[2] == "chat_sessions" and row[3] == "session_id" for row in db.execute("PRAGMA foreign_key_list(turns)"))
     run_alembic(db_path, "check")

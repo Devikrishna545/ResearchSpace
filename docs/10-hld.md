@@ -116,13 +116,15 @@ flowchart TB
 | Component | Responsibility | Key files |
 |---|---|---|
 | Frontend dashboard | Create, rename, duplicate, archive, unarchive, delete spaces; display health. | `frontend\components\dashboard.tsx` |
-| Space workspace | Main tabs for chat, library, compare, and notes; reader modal and command palette. | `frontend\components\space-workspace.tsx` |
+| Space workspace | Tabs for library (opening module), chat, compare and notes; each module uses a shared main-plus-context-rail layout; reader modal and command palette. | `frontend\components\space-workspace.tsx`, `frontend\components\workspace\*.tsx` |
+| Chat module | Chat sessions (new, rename, pin, archive, search, delete, arrow navigation), @-mentions, compression, citation-to-passage links. | `frontend\components\chat\*.tsx`, `frontend\lib\chat-sessions.ts` |
 | API router | Mounts admin, spaces, search, papers, chat, compare, notes, verification routes. | `backend\app\api\router.py` |
 | Discovery service | Plan, fan out, normalize, deduplicate, rank, and partition web results. | `services\discovery_service.py` |
 | Source registry | Source ordering, circuit breaker use, hard per-source asyncio timeout. | `sources\registry.py` |
 | Paper service | Pin, ingest, web capture, chunk, embed, persist, unpin, status and content. | `services\paper_service.py` |
 | Retrieval | Dense plus sparse search, RRF fusion, rerank, MMR, evidence packing. | `retrieval\*.py` |
-| Chat service | Memory context, query rewrite, verification loop, persistence of turns, citations, traces. | `services\chat_service.py` |
+| Chat service | Session-scoped memory context, query rewrite, verification loop, persistence of turns, citations, traces. | `services\chat_service.py` |
+| Chat session service | Session CRUD, search, pin/archive, mention context, conversation compression. | `services\chat_session_service.py` |
 | Verification loop | Bounded async loop for draft, review, route, refine, re-retrieve, accept, best-effort, abstain. | `verification\loop.py`, `verification\policies.py` |
 | Compare service | Profiles, matrix, gaps, conclusion verification, cache by paper set. | `services\compare_service.py` |
 | Notes service | Auto notes, manual notes, anchors, annotation retrieval, note chunks in retrieval. | `services\note_service.py` |

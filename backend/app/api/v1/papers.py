@@ -1,5 +1,6 @@
 from fastapi import APIRouter,File,Form,HTTPException,Query,UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel,Field
 from sqlalchemy import select
 from app.core.dependencies import SessionLocal
 from app.models.chunk import Chunk
@@ -12,12 +13,19 @@ from app.services.paper_service import PaperService
 from app.services.pdf_upload import PdfUploadService, uploaded_pdf_path
 router=APIRouter(); _service=PaperService()
 _upload_service=PdfUploadService()
+class BulkUnpinRequest(BaseModel):
+    paper_ids:list[str]=Field(min_length=1,max_length=200)
 @router.post('/spaces/{space_id}/papers')
-async def pin_paper(space_id:str,body:RawPaperRecord):
+async def pin_paper(space_id:str,body:RawPaperRecord,background:bool=False):
     async with SessionLocal() as session:
         if not await session.scalar(select(ResearchSpace.id).where(ResearchSpace.id==space_id).limit(1)):
             raise HTTPException(status_code=404,detail='space not found')
+    if background:
+        return await _service.pin_and_ingest_background(space_id,body)
     return await _service.pin_and_ingest(space_id,body)
+@router.post('/spaces/{space_id}/papers/unpin')
+async def unpin_many(space_id:str,body:BulkUnpinRequest):
+    return await _service.unpin_many(space_id,body.paper_ids)
 @router.post('/spaces/{space_id}/papers/upload')
 async def upload_pdf(space_id:str,file:UploadFile=File(...),title:str|None=Form(None)):
     return await _upload_service.ingest(space_id,file,title)

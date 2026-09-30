@@ -171,6 +171,10 @@ def test_bootstrap_sessions_csrf_and_cross_user_resources(tmp_path, monkeypatch)
         assert admin.post("/v1/linkedin/disconnect", headers=csrf).status_code == 200
         assert not admin.get("/v1/linkedin/status", headers=origin).json()["connected"]
         assert admin.get(f"/v1/spaces/{space_id}", headers=origin).status_code == 200
+        chat_session = admin.post(f"/v1/spaces/{space_id}/chat-sessions", json={"title": "Private thread"}, headers=csrf)
+        assert chat_session.status_code == 200, chat_session.text
+        chat_session_id = chat_session.json()["id"]
+        assert admin.patch(f"/v1/chat-sessions/{chat_session_id}", json={"pinned": True}, headers=csrf).json()["pinned"]
         assert admin.post("/v1/spaces", json={"name": "Blocked"}, headers=origin).status_code == 403
         assert admin.post("/v1/spaces", json={"name": "Blocked"}, headers={**csrf, "Origin": "https://attacker.example"}).status_code == 403
         assert admin.get("/v1/spaces", headers={**origin, "Cookie": ""}).status_code == 401
@@ -190,6 +194,13 @@ def test_bootstrap_sessions_csrf_and_cross_user_resources(tmp_path, monkeypatch)
             assert reader.get(f"/v1/spaces/{space_id}/notes", headers=origin).status_code == 404
             assert reader.get(f"/v1/spaces/{space_id}/memory", headers=origin).status_code == 404
             assert reader.get(f"/v1/spaces/{space_id}/comparisons", headers=origin).status_code == 404
+            assert reader.get(f"/v1/spaces/{space_id}/chat-sessions", headers=origin).status_code == 404
+            assert reader.get(f"/v1/chat-sessions/{chat_session_id}", headers=origin).status_code == 404
+            assert reader.get(f"/v1/chat-sessions/{chat_session_id}/turns", headers=origin).status_code == 404
+            assert reader.patch(f"/v1/chat-sessions/{chat_session_id}", json={"title": "Taken"}, headers=reader_csrf).status_code == 404
+            assert reader.delete(f"/v1/chat-sessions/{chat_session_id}", headers=reader_csrf).status_code == 404
+            assert reader.post(f"/v1/chat-sessions/{chat_session_id}/compress", headers=reader_csrf).status_code == 404
+            assert reader.post(f"/v1/spaces/{space_id}/papers/unpin", json={"paper_ids": ["legacy-paper"]}, headers=reader_csrf).status_code == 404
             assert reader.post("/v1/linkedin/publish", json={**post, "request_id": str(uuid4())}, headers=reader_csrf).status_code == 404
             with TestClient(app, base_url="http://localhost:8321") as other_session:
                 other_csrf = {**origin, "X-CSRF-Token": other_session.get("/v1/auth/status", headers=origin).json()["csrf_token"]}

@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 
 from app.core.dependencies import SessionLocal
 from app.core.auth import owner_id
+from app.models.chat_session import ChatSession
 from app.models.citation import Citation
 from app.models.comparison_report import ComparisonReport
 from app.models.note import Note
@@ -97,6 +98,7 @@ class SpaceService:
                     await session.execute(delete(VerificationIteration).where(VerificationIteration.turn_id.in_(turn_ids)))
                     await session.execute(delete(Citation).where(Citation.turn_id.in_(turn_ids)))
                 await session.execute(delete(Turn).where(Turn.space_id == space_id))
+                await session.execute(delete(ChatSession).where(ChatSession.space_id == space_id))
                 await session.execute(delete(Note).where(Note.space_id == space_id))
                 await session.execute(delete(ComparisonReport).where(ComparisonReport.space_id == space_id))
                 await session.execute(delete(SpaceMemory).where(SpaceMemory.space_id == space_id))
@@ -118,7 +120,7 @@ class SpaceService:
             notes = (await session.execute(select(Note).where(Note.space_id == space_id, func.lower(Note.content).like(like)).order_by(Note.created_at.desc()))).scalars().all()
         hits = []
         for turn in turns:
-            hits.append({'type':'turn','id':turn.id,'snippet':self._snippet(turn.content,q),'created_at':turn.created_at.isoformat()})
+            hits.append({'type':'turn','id':turn.id,'session_id':turn.session_id,'snippet':self._snippet(turn.content,q),'created_at':turn.created_at.isoformat()})
         for note in notes:
             hits.append({'type':'note','id':note.id,'snippet':self._snippet(note.content,q),'created_at':note.created_at.isoformat()})
         # TODO: replace SQL LIKE search with FTS5 when schema migrations land.
@@ -141,7 +143,7 @@ class SpaceService:
                 )).all():
                     citations.setdefault(turn_id, []).append({'chunk_id': chunk_id, 'quote': quote, 'paper_id': paper_id, 'page': page, 'section': section})
         return [
-            {'id': t.id, 'role': t.role, 'content': t.content, 'created_at': t.created_at.isoformat(), 'citations': citations.get(t.id, [])}
+            {'id': t.id, 'role': t.role, 'content': t.content, 'created_at': t.created_at.isoformat(), 'session_id': t.session_id, 'mentions': list(t.mentions or []), 'citations': citations.get(t.id, [])}
             for t in reversed(rows)
         ]
 

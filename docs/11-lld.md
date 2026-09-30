@@ -151,6 +151,8 @@ Initial retrieval failures return an abstention with a synthetic REVISE verdict.
 
 `QAOrchestrator.answer` writes user and assistant turns, non-note citations (actual claim text, selected quote, nullable similarity), and all loop traces to `verification_iterations`. Each generated/reviewed trace records both model names in `model_used`. Deploy the new nullable-column migration on a backed-up database *before* starting code from this branch; startup fails closed on the older `0005` schema.
 
+Revision `0007_chat_sessions` adds `chat_sessions` plus nullable `turns.session_id`/`turns.mentions`, and groups each space's existing turns into one session titled from its first question. Turns whose space row is missing are left without a session so no foreign-key violation is introduced. Chat questions are answered within a session: query rewriting sees only that session's recent turns (plus any @-mentioned sessions' summary or last turns); the answer prompt stays evidence-only. Compression summarises all but the newest four turns in batches with `MemoryAgent.summarize` and reuses a still-valid earlier summary incrementally.
+
 When comparing rows across migration backups, derive ordering columns from each table's `PRAGMA table_info` primary-key ordinal, not an assumed `id` column: `auth_sessions.token_hash`, `openalex_consents.user_id`, and `space_memory.space_id` are non-`id` keys. A `0005` to `0006` live preflight once stopped safely after assuming `auth_sessions.id`; the corrected primary-key-aware check passed on both the backup rehearsal and live database before migration.
 
 ## 3. Retrieval pipeline internals
@@ -198,7 +200,7 @@ Limits and parsing:
 
 `OllamaClient.embed` posts to `/api/embed` in batches of 32. `_validate_vectors` requires matching vector count, non-empty vectors, and one shared vector dimension. If validation fails, chunks are not partially published.
 
-`_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL, and fills missing abstracts/PDF candidates on a re-pin without overwriting existing metadata. The metadata parser strips JATS/HTML markup and collapses whitespace in title/abstract fields; the cross-source author merge prefers a full name over a unique same-position surname/initial variant while keeping ambiguous names distinct. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks.
+`_upsert_paper_row` dedupes by canonical DOI, canonical arXiv ID, content hash, or web URL, and fills missing abstracts/PDF candidates on a re-pin without overwriting existing metadata. The metadata parser strips JATS/HTML markup and collapses whitespace in title/abstract fields; the cross-source author merge prefers a full name over a unique same-position surname/initial variant while keeping ambiguous names distinct. `_load_chunks` reuses existing chunks and embeddings. `pin_and_ingest` checks the pin still exists before and after chunk persistence so an unpin during ingest does not publish stale chunks. `pin_and_ingest_background` (used by the Library via `?background=true`) commits the paper row and pin first, returns immediately, and runs the same ingest in a background task bounded to two concurrent ingests per event loop; clients poll `/papers/{paper_id}/status`. Tasks still running at shutdown leave the paper `QUEUED`/in progress and can be re-pinned.
 
 Heading-aware chunking affects **new ingestion only**. Existing persisted
 chunks and historical citation rows retain old labels. Do not delete and
@@ -254,7 +256,8 @@ Schema verified from `backend\data\dev.db` using `PRAGMA table_info`.
 | `pins` | `id VARCHAR PK`, `space_id VARCHAR FK`, `paper_id VARCHAR FK`, `pinned_at DATETIME`; unique `(space_id, paper_id)` |
 | `research_spaces` | `id VARCHAR PK`, `user_id VARCHAR FK`, `name VARCHAR`, `status VARCHAR`, `created_at DATETIME`, `updated_at DATETIME` |
 | `space_memory` | `space_id VARCHAR PK/FK`, `rolling_summary TEXT`, `findings JSON`, `open_questions JSON`, `updated_at DATETIME` |
-| `turns` | `id VARCHAR PK`, `space_id VARCHAR FK`, `role VARCHAR`, `content TEXT`, `created_at DATETIME` |
+| `turns` | `id VARCHAR PK`, `space_id VARCHAR FK`, `role VARCHAR`, `content TEXT`, `created_at DATETIME`, `session_id VARCHAR FK NULL` (indexed), `mentions JSON NULL` (`[{id, title}]` of @-mentioned chats on user turns) |
+| `chat_sessions` | `id VARCHAR PK`, `space_id VARCHAR FK` (indexed), `title VARCHAR`, `pinned BOOLEAN`, `archived BOOLEAN`, `summary TEXT NULL`, `summary_turn_count INTEGER`, `summary_updated_at DATETIME NULL`, `created_at DATETIME`, `updated_at DATETIME` |
 | `users` | `id VARCHAR PK`, `email VARCHAR UNIQUE INDEX`, `password_hash VARCHAR`, `is_admin BOOLEAN`, `created_at DATETIME` |
 | `auth_sessions` | `token_hash VARCHAR PK`, `user_id VARCHAR FK`, `idle_expires_at DATETIME`, `absolute_expires_at DATETIME` |
 | `linkedin_oauth_states` | Hashed state and owner/session binding with a ten-minute expiry. |
@@ -287,7 +290,8 @@ Generated from live `http://localhost:8321/openapi.json`.
 | GET | `/v1/spaces/{space_id}/memory` | Path `space_id` | Space memory | 404, 422 |
 | GET | `/v1/spaces/{space_id}/search-content` | Query `q` | Matching notes and turns | 404, 422 |
 | POST | `/v1/spaces/{space_id}/search` | `SearchQuery` | `RankedPaperList` with results, web_results, source_health | 422 validation |
-| POST | `/v1/spaces/{space_id}/papers` | `RawPaperRecord` | `IngestJob` | 404, 422 |
+| POST | `/v1/spaces/{space_id}/papers` | `RawPaperRecord`, optional query `background=true` | `IngestJob` (`QUEUED` in background mode; poll status) | 404, 422 |
+| POST | `/v1/spaces/{space_id}/papers/unpin` | `BulkUnpinRequest { paper_ids }` (1 to 200) | `{ space_id, unpinned: [ids] }` | 404, 422 |
 | POST | `/v1/spaces/{space_id}/papers/upload` | Multipart `file` (PDF), optional `title` | `IngestJob` | 401, 403, 404, 413, 422 |
 | DELETE | `/v1/spaces/{space_id}/papers/{paper_id}` | Path IDs | Unpin result | 422 |
 | POST | `/v1/spaces/{space_id}/web-captures` | `WebCaptureRequest { url, title, content }` | `IngestJob` | 422 or capture validation errors |
@@ -295,7 +299,14 @@ Generated from live `http://localhost:8321/openapi.json`.
 | GET | `/v1/papers/{paper_id}/content` | Path `paper_id`, optional `space_id`, `limit` 1 to 500 | Paper and ordered chunks | 404, 422 |
 | GET | `/v1/papers/{paper_id}/file` | Path `paper_id` | Private uploaded PDF, no-store | 401, 404 |
 | GET | `/v1/papers/{paper_id}/status` | Path `paper_id` | `{ paper_id, status }` | 404, 422 |
-| POST | `/v1/spaces/{space_id}/chat` | `ChatRequest { question }` | `AnsweredTurn` | 404, 422, LLM degraded as low-confidence result |
+| POST | `/v1/spaces/{space_id}/chat` | `ChatRequest { question, session_id?, mentioned_session_ids? }` | `AnsweredTurn` (includes `session_id`) | 404, 409 archived session, 422, LLM degraded as low-confidence result |
+| GET | `/v1/spaces/{space_id}/chat-sessions` | Query `status` (`active`, `archived`, `all`), optional `q`, `limit` 1 to 500 | Sessions, pinned first then most recent; `q` matches titles and message text | 404, 422 |
+| POST | `/v1/spaces/{space_id}/chat-sessions` | Optional `ChatSessionCreate { title }` | Session | 404, 422 |
+| GET | `/v1/chat-sessions/{session_id}` | Path `session_id` | Session with `turn_count`, `last_message` | 404 |
+| PATCH | `/v1/chat-sessions/{session_id}` | `ChatSessionUpdate { title?, pinned?, archived? }` | Session | 404, 422 |
+| DELETE | `/v1/chat-sessions/{session_id}` | Path `session_id` | `{ id, deleted }`; removes turns, citations and trails | 404 |
+| GET | `/v1/chat-sessions/{session_id}/turns` | Query `limit` 1 to 1000 (default 200) | Turns oldest first with citations and mentions | 404, 422 |
+| POST | `/v1/chat-sessions/{session_id}/compress` | Path `session_id` | Session with `summary`, `summary_turn_count` | 404, 409 fewer than 8 messages, 503 model unavailable |
 | GET | `/v1/turns/{turn_id}/verification` | Path `turn_id` | Verification iterations | 422 |
 | POST | `/v1/spaces/{space_id}/compare` | Query `refresh`, body `CompareRequest { paper_ids, refresh }` | Comparison report | 404, 422, timeout |
 | GET | `/v1/spaces/{space_id}/comparisons` | Path `space_id` | Comparison summaries | 404, 422 |
@@ -312,7 +323,9 @@ Generated from live `http://localhost:8321/openapi.json`.
 
 | Schema | Required fields | Optional and default fields |
 |---|---|---|
-| `ChatRequest` | `question: string` | None |
+| `ChatRequest` | `question: string` | `session_id` (omit to continue the most recent active chat, or start one), `mentioned_session_ids` (max 5) |
+| `ChatSessionCreate` | None | `title` (max 200, defaults to "New chat" and is auto-titled from the first question) |
+| `ChatSessionUpdate` | None | `title`, `pinned`, `archived` |
 | `CompareRequest` | `paper_ids: array` | `refresh: boolean = false` |
 | `NoteCreate` | None | `paper_id`, `content = ""`, `chunk_id`, `anchor_quote`, `anchor_start`, `anchor_end`, `color` |
 | `NoteUpdate` | None | `content = ""` |

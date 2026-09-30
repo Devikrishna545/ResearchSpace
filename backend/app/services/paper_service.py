@@ -3,6 +3,7 @@ import hashlib
 import io
 import logging
 import re
+import weakref
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
@@ -33,6 +34,19 @@ logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 30 * 1024 * 1024
 MAX_PDF_PAGES = 300
 MAX_WEB_CAPTURE_BYTES = 5 * 1024 * 1024
+# Background ingests (bulk pinning) fetch PDFs and embed; bound them so a large
+# selection cannot saturate the local model or the network at once.
+BACKGROUND_INGEST_CONCURRENCY = 2
+_background_ingests: set[asyncio.Task] = set()
+_ingest_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+
+
+def _ingest_slot() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    slot = _ingest_slots.get(loop)
+    if slot is None:
+        slot = _ingest_slots[loop] = asyncio.Semaphore(BACKGROUND_INGEST_CONCURRENCY)
+    return slot
 
 
 def _chunk_words(text: str, size: int = 350, overlap: int = 50) -> list[str]:
@@ -396,7 +410,7 @@ class PaperService:
                         raise ValueError('web page exceeds the 5MB capture limit')
         return bytes(data), content_type, final_url
 
-    async def pin_and_ingest(self, space_id, record):
+    async def _pin_record(self, space_id, record) -> Paper:
         paper = Paper(**record.model_dump(exclude={'url'}))
         paper.title = clean_metadata_text(paper.title) or ''
         if not paper.title:
@@ -409,6 +423,34 @@ class PaperService:
         await self._ensure_pin(space_id, paper_id)
         paper.id = paper_id
         self.papers[str(paper.id)] = paper
+        return paper
+
+    async def pin_and_ingest(self, space_id, record):
+        paper = await self._pin_record(space_id, record)
+        return await self._ingest_pinned(space_id, paper)
+
+    async def pin_and_ingest_background(self, space_id, record):
+        """Pin immediately and ingest later so the UI can show the pin without waiting on PDF/embedding work.
+
+        Clients poll `/papers/{paper_id}/status` until a terminal status is reached.
+        """
+        paper = await self._pin_record(space_id, record)
+        prior = await self.get_status(str(paper.id))
+        if prior in {IngestStatus.READY.value, IngestStatus.DEGRADED.value}:
+            status = IngestStatus(prior)
+        else:
+            status = IngestStatus.QUEUED
+            await self._update_status(str(paper.id), status)
+        task = asyncio.create_task(self._ingest_with_slot(space_id, paper))
+        _background_ingests.add(task)
+        task.add_done_callback(_background_ingests.discard)
+        return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=status, message='Pinned; indexing in the background')
+
+    async def _ingest_with_slot(self, space_id: str, paper: Paper) -> None:
+        async with _ingest_slot():
+            await self._ingest_pinned(space_id, paper)
+
+    async def _ingest_pinned(self, space_id, paper: Paper):
         final_status = IngestStatus.READY
         try:
             # Reuse check before any network work: an already-embedded paper only needs
@@ -560,6 +602,23 @@ class PaperService:
         await retry_sqlite_locked(op)
         ingest_store.remove_paper_from_space(space_id, paper_id)
         return {'space_id': space_id, 'paper_id': paper_id, 'unpinned': True}
+
+    async def unpin_many(self, space_id: str, paper_ids: list[str]):
+        """Unpin several papers in one transaction; ids not pinned to this owned space are ignored."""
+        wanted = list(dict.fromkeys(paper_ids))
+        async def op():
+            async with SessionLocal() as session:
+                owned = select(Pin.paper_id).join(ResearchSpace, ResearchSpace.id == Pin.space_id).join(PaperRow, PaperRow.id == Pin.paper_id).where(
+                    Pin.space_id == space_id, Pin.paper_id.in_(wanted), ResearchSpace.user_id == owner_id(), PaperRow.owner_id == owner_id())
+                removed = list((await session.execute(owned)).scalars().all())
+                if removed:
+                    await session.execute(delete(Pin).where(Pin.space_id == space_id, Pin.paper_id.in_(removed)))
+                    await session.commit()
+                return removed
+        removed = await retry_sqlite_locked(op) if wanted else []
+        for paper_id in removed:
+            ingest_store.remove_paper_from_space(space_id, paper_id)
+        return {'space_id': space_id, 'unpinned': removed}
 
     async def _load_chunks(self, space_id: str, paper_id: str) -> list[ScoredChunk]:
         async with SessionLocal() as session:
