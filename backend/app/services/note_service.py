@@ -17,10 +17,11 @@ from app.models.paper import Paper
 from app.models.pin import Pin
 from app.models.research_space import ResearchSpace
 from app.schemas.chat import EvidenceSet, ScoredChunk
-from app.services.profile_store import SECTION_CUES
 from app.utils.retry import retry_sqlite_locked
 
 logger = logging.getLogger(__name__)
+
+SECTION_CUES = ("abstract", "introduction", "method", "experiment", "evaluation", "dataset", "result", "limitation", "conclusion", "future")
 
 
 def _tokens(text: str) -> set[str]:
@@ -31,7 +32,7 @@ def _select_informative_chunks(chunks: list[ScoredChunk], char_budget: int = 900
     """Bound the note prompt to the model context window.
 
     Keeps the opening chunks (title/abstract) then prefers chunks whose text looks
-    like a substantive section, mirroring ProfileStore's packing strategy. Passing
+    like a substantive section. Passing
     every chunk overflows num_ctx and makes small local models emit degenerate notes.
     """
     selected, seen = [], set()

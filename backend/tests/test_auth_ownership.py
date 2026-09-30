@@ -77,8 +77,7 @@ def test_bootstrap_sessions_csrf_and_cross_user_resources(tmp_path, monkeypatch)
         assert admin.get("/v1/papers/legacy-paper", headers=origin).status_code == 200
         assert admin.get("/v1/notes/legacy-note", headers=origin).json()["content"] == "Original preserved note"
         degraded = admin.get("/v1/comparisons/legacy-report", headers=origin)
-        assert degraded.status_code == 200 and not degraded.json()["verified"]
-        assert "missing paper" in degraded.json()["low_confidence_warning"]
+        assert degraded.status_code == 410 and "profile-only" in degraded.json()["detail"]
         from app.services.ingest_store import get_chunks
         assert [chunk.chunk_id for chunk in get_chunks("legacy-space")] == ["legacy-chunk"]
         assert not (tmp_path / "setup-token").exists()
@@ -152,7 +151,7 @@ def test_bootstrap_sessions_csrf_and_cross_user_resources(tmp_path, monkeypatch)
         assert admin.post("/v1/linkedin/publish", json=post, headers=csrf).status_code == 409
         assert len([r for r in requests_sent if r.url.path.endswith("/posts")]) == 1
         legacy_finding = {**post, "source_type": "finding", "source_id": "legacy-report", "finding_kind": "commonality", "finding_index": 0, "request_id": str(uuid4())}
-        assert admin.post("/v1/linkedin/publish", json=legacy_finding, headers=csrf).status_code == 409
+        assert admin.post("/v1/linkedin/publish", json=legacy_finding, headers=csrf).status_code == 404
         assert len([r for r in requests_sent if r.url.path.endswith("/posts")]) == 1
         post_mode["value"] = "timeout"
         timeout_post = {**post, "request_id": str(uuid4())}

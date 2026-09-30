@@ -8,6 +8,7 @@ from app.core.auth import owner_id
 from app.models.chat_session import ChatSession
 from app.models.citation import Citation
 from app.models.comparison_report import ComparisonReport
+from app.models.grounded import AnalysisJob, ComparisonFinding
 from app.models.note import Note
 from app.models.paper import Paper
 from app.models.pin import Pin
@@ -100,7 +101,12 @@ class SpaceService:
                 await session.execute(delete(Turn).where(Turn.space_id == space_id))
                 await session.execute(delete(ChatSession).where(ChatSession.space_id == space_id))
                 await session.execute(delete(Note).where(Note.space_id == space_id))
+                report_ids = select(ComparisonReport.id).where(ComparisonReport.space_id == space_id)
+                await session.execute(delete(ComparisonFinding).where(ComparisonFinding.report_id.in_(report_ids)))
                 await session.execute(delete(ComparisonReport).where(ComparisonReport.space_id == space_id))
+                from app.grounded.jobs import stop_jobs
+                stop_jobs((await session.execute(select(AnalysisJob.id).where(AnalysisJob.space_id == space_id))).scalars().all())
+                await session.execute(delete(AnalysisJob).where(AnalysisJob.space_id == space_id))
                 await session.execute(delete(SpaceMemory).where(SpaceMemory.space_id == space_id))
                 await session.execute(delete(Pin).where(Pin.space_id == space_id))
                 await session.execute(delete(ResearchSpace).where(ResearchSpace.id == space_id))

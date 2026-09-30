@@ -46,7 +46,7 @@ contact email, not an OpenAlex-only consent address.
 | Discovery | `![Discovery screenshot](docs/images/discovery-placeholder.png)` | Domain-tag search, source health, web results, and pinning. |
 | Chat | `![Chat screenshot](docs/images/chat-placeholder.png)` | Verified local answers with citation popovers and trail disclosure. |
 | Paper reader | `![Reader screenshot](docs/images/reader-placeholder.png)` | Page-aware chunks, highlights, and anchored notes. |
-| Compare | `![Compare screenshot](docs/images/compare-placeholder.png)` | Matrix, commonalities, contradictions, gaps, and confidence. |
+| Compare | `![Compare screenshot](docs/images/compare-placeholder.png)` | Background grounded comparison: evidence ledger, page-linked findings with evidence statuses, code-computed numerics, candidate gaps. |
 
 The image paths are placeholders only. No screenshot files are included.
 
@@ -71,9 +71,13 @@ performed elsewhere and a readable file is uploaded.
 ollama pull llama3.2:3b
 ollama pull gemma3
 ollama pull nomic-embed-text
+# Grounded Compare (student-laptop tier)
+ollama pull qwen3:8b
+ollama pull qwen3-vl:8b-instruct
+ollama pull embeddinggemma:300m-qat-q4_0
 ```
 
-The checked-in backend defaults still name older `llama3.1:8b` values in `backend\.env.example`, but the delivered local configuration uses `llama3.2:3b`, `gemma3:latest`, and `nomic-embed-text`.
+The checked-in backend defaults still name older `llama3.1:8b` values in `backend\.env.example`, but the delivered local configuration uses `llama3.2:3b`, `gemma3:latest`, and `nomic-embed-text`. Compare uses its own pinned models; see [docs/compare-workflow.md](docs/compare-workflow.md) for the weak-laptop (`qwen3:4b`, `qwen3-vl:4b-instruct`) and university deep-review tiers.
 
 ### Backend
 
@@ -220,7 +224,13 @@ Place backend values in `backend\.env`.
 | `OLLAMA_MODEL_MEDIUM` | Answer generation. | `llama3.2:3b` |
 | `OLLAMA_MODEL_LARGE` | Late reviewer and heavier synthesis. | `gemma3:latest` |
 | `OLLAMA_MODEL_VERIFY` | Peer reviewer. | `gemma3:latest` |
-| `OLLAMA_MODEL_EMBED` | Embeddings. | `nomic-embed-text` |
+| `OLLAMA_MODEL_EMBED` | Embeddings for chat and search. | `nomic-embed-text` |
+| `GROUNDED_TIER` | Compare model tier: `weak`, `student` or `deep`. | `student` |
+| `GROUNDED_TEXT_MODEL` / `GROUNDED_VISION_MODEL` / `GROUNDED_EMBED_MODEL` | Pinned Compare models (student tier). | `qwen3:8b` / `qwen3-vl:8b-instruct` / `embeddinggemma:300m-qat-q4_0` |
+| `GROUNDED_SEED` | Fixed seed for every Compare model call. | `42` |
+| `GROUNDED_LLM_TIMEOUT_S` | Per-call timeout for Compare model calls. | `300` |
+| `GROUNDED_MAX_VLM_PAGES` | Maximum rendered pages sent to the vision model per paper. | `12` |
+| `GROUNDED_NOVELTY_MIN_CORPUS` | Minimum searchable corpus items before novelty is assessed. | `20` |
 | `OLLAMA_TIMEOUT_S` | Ollama HTTP timeout. | `120` in local `.env`; config default is `15`. |
 | `SOURCE_USER_AGENT` | Base User-Agent sent to public scholarly APIs. | `research-assistant/0.1`; do not add a made-up mailto address. |
 | `SOURCE_CONTACT_EMAIL` | Optional generic contact in User-Agent headers for other public sources; it is **not** used to identify signed-in members to OpenAlex. | Unset by default. |

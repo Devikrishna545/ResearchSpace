@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from app.agents.compare_agent import _extract_json
+from app.utils.model_json import extract_json as _extract_json
 from app.core.exceptions import LLMUnavailableError
 from app.llm.model_router import ModelTier
 from app.prompts.loader import PromptLoader

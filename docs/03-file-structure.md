@@ -159,10 +159,24 @@ backend/
 │   │   ├── answer_agent.py           # generator: draft + claim map
 │   │   ├── peer_reviewer_agent.py    # [P3] independent claim-level critic
 │   │   ├── refinement_controller.py  # [P3] accept/revise/re-retrieve/abstain
-│   │   ├── compare_agent.py
-│   │   ├── gap_agent.py
 │   │   ├── notes_agent.py
 │   │   └── memory_agent.py
+│   │
+│   ├── grounded/                     # evidence-grounded Compare (docs/compare-workflow.md)
+│   │   ├── pdf_parsing.py            # page-aware text units, tables, captions, page rendering
+│   │   ├── evidence.py               # versioned evidence builds + EmbeddingGemma index
+│   │   ├── retrieval.py              # per-paper, per-task retrieval (ranking only)
+│   │   ├── fact_types.py             # typed fact definitions and gap categories
+│   │   ├── extraction.py             # narrow typed-fact extraction
+│   │   ├── validation.py             # provenance / type / ownership / dimension checks
+│   │   ├── normalizer.py             # shape-tolerant JSON normalizer, parse-status classes
+│   │   ├── deterministic.py          # set, numeric, split, result and statistical comparisons
+│   │   ├── numerics.py               # pandas/NumPy/SciPy calculations
+│   │   ├── semantic.py               # source-limited interpretive comparison
+│   │   ├── verifier.py               # per-finding verification + display policy
+│   │   ├── gaps.py, novelty.py       # candidate gaps; corpus-based novelty candidates
+│   │   ├── jobs.py, report.py        # background jobs; immutable report snapshot
+│   │   └── evaluation.py             # plan §19 metrics and release gate
 │   │
 │   ├── graphs/                       # LangGraph wiring
 │   │   ├── __init__.py
@@ -203,7 +217,6 @@ backend/
 │   │   ├── chunker.py                # section-aware semantic chunking
 │   │   ├── embedder.py               # Ollama embeddings, batched + cached
 │   │   ├── metadata_extractor.py
-│   │   ├── profile_extractor.py      # problem/method/dataset/results/limitations
 │   │   └── pipeline.py               # orchestrated ingest stages + status
 │   │
 │   ├── sources/                      # scholarly source adapters
@@ -238,10 +251,8 @@ backend/
 │   │       ├── peer_reviewer/v1.jinja        # [P3]
 │   │       ├── refinement_regenerate/v1.jinja# [P3]
 │   │       ├── claim_extractor/v1.jinja      # [P3]
-│   │       ├── compare_agent/v1.jinja
-│   │       ├── gap_agent/v1.jinja
+│   │       ├── grounded/*.jinja              # extraction, validation, semantic, verify, gaps, novelty, vision
 │   │       ├── notes_agent/v1.jinja
-│   │       ├── profile_extractor/v1.jinja
 │   │       └── memory_summarizer/v1.jinja
 │   │
 │   ├── memory/

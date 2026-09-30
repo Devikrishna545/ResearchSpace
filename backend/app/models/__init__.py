@@ -16,3 +16,4 @@ from app.models.note import *
 from app.models.paper_profile import *
 from app.models.comparison_report import *
 from app.models.space_memory import *
+from app.models.grounded import *

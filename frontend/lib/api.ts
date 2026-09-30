@@ -1,4 +1,4 @@
-import type { ChatResponse, ChatSession, ChatSessionStatus, ChatSessionUpdate, ComparisonReport, ComparisonSummary, ContentHit, DomainTag, HealthStatus, IngestJob, JsonValue, ListResponse, Memory, ModelInfo, Note, NoteCreate, PaperContent, PaperStatus, RawPaperRecord, SearchResponse, SpaceDetail, SpaceSummary, Turn, VerificationTrail } from "./types";
+import type { ChatResponse, ChatSession, ChatSessionStatus, ChatSessionUpdate, CompareJob, ComparisonReport, ComparisonSummary, ContentHit, CorpusResponse, DomainTag, EvidenceLedger, GroundedTier, HealthStatus, IngestJob, JsonValue, ListResponse, Memory, ModelInfo, Note, NoteCreate, PaperContent, PaperStatus, RawPaperRecord, SearchResponse, SpaceDetail, SpaceSummary, Turn, VerificationTrail } from "./types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8321").replace(/\/$/, "");
 export type AuthUser = { id: string; email: string; is_admin?: boolean; role?: string };
@@ -9,7 +9,7 @@ export type OpenAlexConsentChoice =
   | { choice: "decline"; consent: false };
 export type AuthStatus = { setup_required: boolean; authenticated: boolean; user: AuthUser | null; csrf_token: string | null; legacy_warning?: { foreign_key_violations: number; comparison_orphans: number; message: string } | null; openalex_consent?: OpenAlexConsent | null };
 export type LinkedInStatus = { available: boolean; connected: boolean; expires_at?: string | null; reason?: string };
-export type LinkedInSource = { type: "note"; id: string } | { type: "finding"; id: string; kind: "commonality" | "contradiction" | "gap"; index: number };
+export type LinkedInSource = { type: "note"; id: string } | { type: "finding"; id: string; kind: "commonality" | "contradiction" | "gap" | "difference" | "numerical"; index: number };
 
 let csrfToken: string | null = null;
 export function setCsrfToken(token: string | null) { csrfToken = token; }
@@ -148,9 +148,21 @@ export const api = {
   captureWeb: (id: string, url: string, title?: string | null, content?: string | null) => request<IngestJob>(`/v1/spaces/${enc(id)}/web-captures`, { method: "POST", body: JSON.stringify({ url, title, content }) }),
   paperStatus: (paperId: string) => request<PaperStatus>(`/v1/papers/${enc(paperId)}/status`),
   unpinPaper: (id: string, paperId: string) => request<JsonValue>(`/v1/spaces/${enc(id)}/papers/${enc(paperId)}`, { method: "DELETE" }),
-  compare: (id: string, paper_ids: string[], refresh: boolean) => request<ComparisonReport>(`/v1/spaces/${enc(id)}/compare?refresh=${refresh}`, { method: "POST", body: JSON.stringify({ paper_ids }) }),
   comparisons: (id: string) => request<ListResponse<ComparisonSummary>>(`/v1/spaces/${enc(id)}/comparisons`),
   comparison: (reportId: string) => request<ComparisonReport>(`/v1/comparisons/${enc(reportId)}`),
+  startCompareJob: (id: string, body: { paper_ids: string[]; refresh: boolean; check_novelty: boolean; tier?: string | null; corpus_id?: string }) =>
+    request<CompareJob>(`/v1/spaces/${enc(id)}/compare-jobs`, { method: "POST", body: JSON.stringify(body) }),
+  compareJobs: (id: string) => request<CompareJob[]>(`/v1/spaces/${enc(id)}/compare-jobs`),
+  compareJob: (jobId: string) => request<CompareJob>(`/v1/compare-jobs/${enc(jobId)}`),
+  cancelCompareJob: (jobId: string) => request<CompareJob>(`/v1/compare-jobs/${enc(jobId)}/cancel`, { method: "POST" }),
+  evidenceLedger: (paperId: string) => request<EvidenceLedger>(`/v1/papers/${enc(paperId)}/evidence`),
+  rebuildEvidence: (paperId: string) => request<CompareJob>(`/v1/papers/${enc(paperId)}/evidence/rebuild`, { method: "POST" }),
+  artifactImageUrl: (artifactId: string) => `${API_BASE}/v1/evidence/artifacts/${enc(artifactId)}/image`,
+  groundedTiers: () => request<{ active: string; tiers: GroundedTier[] }>("/v1/grounded/tiers"),
+  corpus: (corpusId = "default") => request<CorpusResponse>(`/v1/corpus?corpus_id=${enc(corpusId)}`),
+  addCorpusPapers: (paper_ids: string[], permission: string, permission_note?: string, corpus_id = "default") =>
+    request<{ added: number; skipped_duplicates: number }>("/v1/corpus/papers", { method: "POST", body: JSON.stringify({ corpus_id, paper_ids, permission, permission_note: permission_note || null }) }),
+  removeCorpusItem: (itemId: string) => request<JsonValue>(`/v1/corpus/items/${enc(itemId)}`, { method: "DELETE" }),
   notes: (id: string, paperId?: string) => request<ListResponse<Note>>(`/v1/spaces/${enc(id)}/notes${paperId ? `?paper_id=${enc(paperId)}` : ""}`),
   createNote: (id: string, content: string, paper_id?: string | null, anchor?: Omit<NoteCreate, "content" | "paper_id">) => request<Note>(`/v1/spaces/${enc(id)}/notes`, { method: "POST", body: JSON.stringify({ content, paper_id, ...anchor }) }),
   updateNote: (noteId: string, content: string) => request<Note>(`/v1/notes/${enc(noteId)}`, { method: "PUT", body: JSON.stringify({ content }) }),

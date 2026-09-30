@@ -126,16 +126,18 @@ RefinementController.decide(verdict, iteration, elapsed_ms) -> LoopAction
          oscillation guard via Convergence.has_stalled(review_history))
 ```
 
-### 1.6 Compare / Gap Analysis
+### 1.6 Compare / Gap Analysis (grounded)
 
 ```
-CompareService
-  .compare(space_id, paper_ids: list[UUID]) -> ComparisonReport
-      1. for each paper: ProfileStore.get_or_build(paper_id) -> PaperProfile   (parallel)
-      2. CompareAgent.synthesize(profiles) -> ComparisonMatrix (commonalities, contradictions)
-      3. GapAgent.identify_gaps(profiles, matrix) -> list[Gap]
-      4. VerificationLoop.verify(matrix + gaps, evidence=profiles)  [P3, same loop as §1.5]
-      5. persist ComparisonReport, invalidate on pin-set change (FR-4.7)
+CompareJobService (background; see docs/compare-workflow.md)
+  .start(space_id, paper_ids, refresh, check_novelty, tier) -> AnalysisJob
+      1. EvidenceBuilder.ensure(paper) -> PaperEvidenceBuild + DocumentArtifacts (text/table/figure, page-aware)
+      2. FactExtractor per paper x fact type -> candidate EvidenceFacts (verbatim quote + source_id)
+      3. FactValidator: provenance (code), type, ownership + dimension (narrow LLM checks)
+      4. DeterministicComparator over validated facts; numerics computed in Python
+      5. SemanticComparator (interpretive dimensions) -> FindingVerifier -> display policy
+      6. GapAnalyzer -> FindingVerifier; optional NoveltyAssessor over the authorized corpus
+      7. persist ComparisonReport(report_kind=grounded, report_json) + ComparisonFinding rows
 ```
 
 ### 1.7 Notes
@@ -302,28 +304,23 @@ API --> User: stream tokens + citations + confidence badge
 @startuml
 actor User
 participant "API Gateway" as API
-participant "CompareService" as CS
-participant "ProfileStore" as PSTORE
-participant "CompareAgent" as CMP
-participant "GapAgent" as GAP
-participant "VerificationLoop" as VLOOP
+participant "CompareJobService" as CS
+participant "EvidenceBuilder" as PSTORE
+participant "Fact extraction + comparison" as CMP
+participant "GapAnalyzer" as GAP
+participant "FindingVerifier" as VLOOP
 database "Postgres" as PG
 
-User -> API: POST /spaces/{id}/compare {paper_ids[]}
-API -> CS: compare(space_id, paper_ids)
-par per paper
-  CS -> PSTORE: get_or_build(paper_id)
-  PSTORE --> CS: PaperProfile
-end
-CS -> CMP: synthesize(profiles)
-CMP --> CS: ComparisonMatrix{commonalities, contradictions}
-CS -> GAP: identify_gaps(profiles, matrix)
-GAP --> CS: Gap[]
-CS -> VLOOP: verify(matrix+gaps, evidence=profiles)
-VLOOP --> CS: verified result + confidence
-CS -> PG: save ComparisonReport
-CS --> API: ComparisonReport
-API --> User: 200 OK {matrix, gaps, confidence}
+User -> API: POST /spaces/{id}/compare-jobs {paper_ids[]}
+API -> CS: start job (202)
+CS -> PSTORE: ensure evidence build per paper (PDF -> artifacts, EmbeddingGemma index)
+CS -> CMP: extract + validate typed facts per paper
+CS -> CMP: deterministic + numeric + source-limited semantic comparison
+CS -> GAP: candidate gaps from validated facts
+CS -> VLOOP: per-finding verification + suppression policy
+CS -> PG: save grounded ComparisonReport + findings
+User -> API: GET /compare-jobs/{job_id} (poll)
+API --> User: phase, progress, report_id
 @enduml
 ```
 
@@ -432,7 +429,7 @@ section}`.
 | GET | `/v1/papers/{id}/status` | Ingestion progress |
 | POST | `/v1/spaces/{id}/chat` | Ask a question (WS/SSE streaming, triggers §2.3) |
 | GET | `/v1/turns/{id}/verification` | [P3] Full verification trail for a turn |
-| POST | `/v1/spaces/{id}/compare` | Compare/gap analysis over selected pins (FR-4) |
+| POST | `/v1/spaces/{id}/compare-jobs` | Start a background, evidence-grounded compare/gap job (FR-4); see `docs/compare-workflow.md` |
 | GET/POST/PUT/DELETE | `/v1/notes` | Notes CRUD (FR-5) |
 | GET | `/v1/admin/health` | Ollama/Qdrant/Postgres/Redis/source health (FR-7.3) |
 | GET | `/v1/admin/models` | Current model config per role (chat/embed/rerank/verify) |

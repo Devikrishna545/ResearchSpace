@@ -3,16 +3,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, Check, CircleCheck, ExternalLink, FileText, Globe, GraduationCap, History, Library, LoaderCircle, MessageSquare, Plus, RefreshCw, Search, Share2, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, CircleCheck, ExternalLink, FileText, Globe, GraduationCap, Library, LoaderCircle, MessageSquare, Plus, RefreshCw, Search, Share2, Sparkles, Trash2, X } from "lucide-react";
 import { api, asList, ApiError } from "@/lib/api";
 import { findQuoteRange } from "@/lib/quote-highlight";
 import { allSelected, mapWithConcurrency, toggleAll, toggleOne } from "@/lib/selection";
-import type { ComparisonReport, ComparisonSummary, ContentHit, DomainTag, JsonValue, Memory, Note, PaperContent, PaperContentChunk, Pin, ReaderTarget, SearchResult, SourceHealth, SpaceDetail } from "@/lib/types";
-import { cn, dateLabel, isTerminalStatus, shortId, textFromJson } from "@/lib/utils";
+import type { ContentHit, DomainTag, Memory, Note, PaperContent, PaperContentChunk, Pin, ReaderTarget, SearchResult, SourceHealth, SpaceDetail } from "@/lib/types";
+import { cn, dateLabel, isTerminalStatus, shortId } from "@/lib/utils";
 import { Markdown } from "./markdown";
-import { LongOperation } from "./long-operation";
-import { ConfidenceBadge } from "./confidence-badge";
 import { SharePreview, type ShareItem } from "./share-preview";
+import { ComparePanel } from "./compare/grounded-compare";
 import { PdfUpload } from "./pdf-upload";
 import { ChatPanel, type ChatFocus, type ChatPrefill } from "./chat/chat-panel";
 import { useConfirm, type ConfirmOptions } from "./workspace/confirm-dialog";
@@ -131,7 +130,7 @@ export function SpaceWorkspace({ spaceId }: { spaceId: string }) {
         <div className="mx-auto max-w-7xl">
           {activeTab === "library" ? <LibraryPanel spaceId={spaceId} pins={space.pins} refreshSpace={refreshSpace} openReader={openReader} confirm={confirm} memorySlot={memorySlot} /> : null}
           {activeTab === "chat" ? <ChatPanel spaceId={spaceId} pins={space.pins} openReader={openReader} memorySlot={memorySlot} prefill={chatPrefill} focus={chatFocus} /> : null}
-          {activeTab === "compare" ? <ComparePanel spaceId={spaceId} pins={space.pins} memorySlot={memorySlot} /> : null}
+          {activeTab === "compare" ? <ComparePanel spaceId={spaceId} pins={space.pins} memorySlot={memorySlot} onOpenReader={openReader} /> : null}
           {activeTab === "notes" ? <NotesPanel spaceId={spaceId} pins={space.pins} openReader={openReader} memorySlot={memorySlot} /> : null}
         </div>
       </main>
@@ -402,70 +401,6 @@ function SearchResultCard({ result, pinned, job, selectable, selected, onSelect,
   </article>;
 }
 
-function ComparePanel({ spaceId, pins, memorySlot }: { spaceId: string; pins: Pin[]; memorySlot: ReactNode }) {
-  const [selected, setSelected] = useState<string[]>(pins.slice(0, 2).map((p) => p.id));
-  const [refresh, setRefresh] = useState(false);
-  const [pendingSince, setPendingSince] = useState<number | null>(null);
-  const [report, setReport] = useState<ComparisonReport | null>(null);
-  const [previous, setPrevious] = useState<ComparisonSummary[]>([]);
-  const pinIds = pins.map((pin) => pin.id);
-  // Ignore selections for papers that were unpinned since they were ticked.
-  const chosen = selected.filter((id) => pinIds.includes(id));
-  useEffect(() => { api.comparisons(spaceId).then((r) => setPrevious(asList(r))).catch(() => setPrevious([])); }, [spaceId]);
-  async function run() { if (chosen.length < 2) return; setPendingSince(Date.now()); try { setReport(await api.compare(spaceId, chosen, refresh)); setPrevious(asList(await api.comparisons(spaceId))); } finally { setPendingSince(null); } }
-  return <ModuleLayout
-    header={<PanelHeader eyebrow="Synthesis" title="Compare pinned papers" text="Generate a matrix plus commonalities, contradictions and gaps. Comparisons can take up to 90 seconds locally." />}
-    main={<div className="panel p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <SelectAllToggle checked={allSelected(chosen, pinIds)} indeterminate={chosen.length > 0} disabled={!pins.length} onToggle={() => setSelected(toggleAll(chosen, pinIds))} />
-        <span className="text-sm text-muted">{chosen.length} of {pins.length} selected{chosen.length < 2 ? " · pick at least 2" : ""}</span>
-      </div>
-      {pins.length === 0 ? <p className="text-sm text-muted">Pin papers in the Library to compare them.</p> : null}
-      <div className="grid gap-3 md:grid-cols-2">{pins.map((paper) => <label key={paper.id} className={cn("flex items-start gap-3 rounded-2xl border border-line bg-paper p-3 transition", chosen.includes(paper.id) && "border-indigo/40 bg-indigo-soft/40")}><input type="checkbox" className="mt-1" checked={chosen.includes(paper.id)} onChange={(e) => setSelected(toggleOne(chosen, paper.id, e.target.checked))} /><span><strong className="block">{paper.title}</strong><small className="text-muted">{paper.year ?? paper.venue ?? shortId(paper.id)}</small></span></label>)}</div>
-      <label className="mt-4 flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} />Refresh cached report</label>
-      <button className="btn btn-primary mt-4" disabled={chosen.length < 2 || Boolean(pendingSince)} onClick={() => void run()}><Sparkles className="h-4 w-4" />Run comparison</button>
-    </div>}
-    aside={<>
-      <RailCard title="Previous reports" icon={<History className="h-5 w-5 text-indigo-deep" />}>
-        {previous.length === 0 ? <p className="text-sm text-muted">Reports you run appear here.</p> : <div className="max-h-80 space-y-2 overflow-y-auto pr-1">{previous.map((item) => <button key={item.id} className={cn("flex w-full items-center justify-between gap-2 rounded-2xl border border-line bg-paper p-3 text-left text-sm hover:border-indigo/40", report?.id === item.id && "border-indigo/40 bg-indigo-soft/40")} onClick={async () => setReport(await api.comparison(item.id))}><span>{dateLabel(item.generated_at)} · {item.paper_ids.length} papers</span><span>{typeof item.confidence === "number" ? `${Math.round(item.confidence * 100)}%` : "Open"}</span></button>)}</div>}
-      </RailCard>
-      {memorySlot}
-    </>}
-    footer={<>{pendingSince ? <LongOperation startedAt={pendingSince} label="Comparison agents are reviewing papers" /> : null}{report ? <ComparisonView report={report} pins={pins} /> : null}</>} />;
-}
-
-function ComparisonView({ report, pins }: { report: ComparisonReport; pins: Pin[] }) {
-  const [sharing, setSharing] = useState<ShareItem | null>(null);
-  const labels = report.paper_labels ?? Object.fromEntries(pins.map((p, i) => [`P${i + 1}`, p.title]));
-  const columns = Object.keys(labels);
-  function shareFinding(kind: "Commonality" | "Contradiction" | "Gap", item: JsonValue, index: number) {
-    const sourceKind = { Commonality: "commonality", Contradiction: "contradiction", Gap: "gap" } as const;
-    const value = item && typeof item === "object" && !Array.isArray(item) ? item : null;
-    const text = kind === "Commonality" && typeof value?.text === "string" ? value.text
-      : kind === "Gap" && typeof value?.description === "string" ? value.description
-      : kind === "Contradiction" && value
-        ? `${typeof value.topic === "string" ? `${value.topic}: ` : ""}${typeof value.paper_a_claim === "string" ? value.paper_a_claim : ""} vs ${typeof value.paper_b_claim === "string" ? value.paper_b_claim : ""}`
-        : typeof item === "string" ? item : "";
-    if (!text.trim() || text.trim() === "vs") return;
-    const ids: JsonValue | undefined = kind === "Contradiction"
-      ? [value?.paper_a_id ?? null, value?.paper_b_id ?? null]
-      : kind === "Commonality" ? value?.paper_ids : value?.supporting_paper_ids;
-    const paperIds: JsonValue[] = Array.isArray(ids) ? ids : [];
-    const cited = paperIds.filter((id): id is string => typeof id === "string")
-      .map((id) => pins.find((pin) => pin.id === id)?.title)
-      .filter((title): title is string => Boolean(title));
-    setSharing({ id: `${report.id}-${kind}-${index}`, source: { type: "finding", id: report.id, kind: sourceKind[kind], index }, kind, text, citation: [...new Set(cited)].join("; ") || undefined, warning: !report.verified || typeof report.confidence !== "number" || report.confidence < 0.9 ? "This finding has not been verified with high confidence. Review the evidence before sharing." : undefined });
-  }
-  return <article className="panel overflow-hidden p-5"><div className="mb-4 flex flex-wrap items-center gap-3"><h3 className="font-serif text-3xl">Comparison report</h3><ConfidenceBadge verified={report.verified} confidence={report.confidence} /></div>{report.matrix?.rows?.length ? <div className="overflow-x-auto rounded-2xl border border-line"><table className="min-w-full divide-y divide-line text-sm"><thead className="bg-linen"><tr><th className="px-4 py-3 text-left">Dimension</th>{columns.map((column) => <th key={column} className="min-w-64 px-4 py-3 text-left">{labels[column] ?? column}</th>)}</tr></thead><tbody className="divide-y divide-line bg-white/70">{report.matrix.rows.map((row) => <tr key={row.dimension}><th className="px-4 py-4 text-left align-top font-medium">{row.dimension}</th>{columns.map((column) => <td key={column} className="whitespace-pre-wrap px-4 py-4 align-top text-muted">{textFromJson(row.cells[column])}</td>)}</tr>)}</tbody></table></div> : null}<JsonSection title="Commonalities" value={report.commonalities} tone="emerald" onShare={(item, index) => shareFinding("Commonality", item, index)} /><JsonSection title="Contradictions" value={report.contradictions} tone="rose" onShare={(item, index) => shareFinding("Contradiction", item, index)} /><JsonSection title="Gaps" value={report.gaps} tone="amber" onShare={(item, index) => shareFinding("Gap", item, index)} />{sharing ? <SharePreview key={sharing.id} item={sharing} onClose={() => setSharing(null)} /> : null}</article>;
-}
-
-function JsonSection({ title, value, tone, onShare }: { title: string; value?: JsonValue; tone: "emerald" | "rose" | "amber"; onShare: (item: JsonValue, index: number) => void }) {
-  if (value === undefined || value === null) return null;
-  const items = Array.isArray(value) ? value : [value];
-  const color = tone === "emerald" ? "border-emerald-200 bg-emerald-50" : tone === "rose" ? "border-rose/20 bg-rose/5" : "border-amber/20 bg-amber/10";
-  return <section className="mt-6"><h4 className="mb-3 font-serif text-2xl">{title}</h4><div className="grid gap-3 md:grid-cols-2">{items.map((item, index) => <div key={index} className={cn("rounded-2xl border p-4 text-sm whitespace-pre-wrap", color)}>{textFromJson(item)}<button type="button" className="btn mt-3 h-9 px-3" onClick={() => onShare(item, index)}><Share2 className="h-4 w-4" />Share this finding</button></div>)}</div></section>;
-}
-
 interface SelectionAnchor { chunkId: string; start: number; end: number; quote: string; x: number; y: number }
 /** Max reader chunks the API returns; used when jumping to a cited passage that may sit deep in a paper. */
 const READER_MAX_CHUNKS = 500;
@@ -479,14 +414,16 @@ function PaperReader({ spaceId, target, onClose }: { spaceId: string; target: Re
   const [error, setError] = useState<string | null>(null);
   const loadAnnotations = useCallback(async () => setAnnotations(asList(await api.annotations(spaceId, target.paperId))), [spaceId, target.paperId]);
   const focusChunkId = target.chunkId ?? null;
+  // Grounded evidence cites source artifacts, not reader chunks: locate those by quote, then by page.
+  const locateByEvidence = !focusChunkId && Boolean(target.quote || target.page);
 
   useEffect(() => {
     setContent(null);
     setError(null);
-    Promise.all([api.paperContent(target.paperId, spaceId, focusChunkId ? READER_MAX_CHUNKS : undefined), api.annotations(spaceId, target.paperId)])
+    Promise.all([api.paperContent(target.paperId, spaceId, focusChunkId || locateByEvidence ? READER_MAX_CHUNKS : undefined), api.annotations(spaceId, target.paperId)])
       .then(([paperContent, notes]) => { setContent(paperContent); setAnnotations(asList(notes)); })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Unable to open paper."));
-  }, [spaceId, target.paperId, focusChunkId]);
+  }, [spaceId, target.paperId, focusChunkId, locateByEvidence]);
 
   useEffect(() => {
     if (!target.noteId || !content) return;
@@ -499,7 +436,14 @@ function PaperReader({ spaceId, target, onClose }: { spaceId: string; target: Re
     return () => window.clearTimeout(timer);
   }, [annotations, content, target.noteId]);
 
-  const focusedChunk = focusChunkId ? content?.chunks.find((chunk) => chunk.chunk_id === focusChunkId) ?? null : null;
+  const focusedChunk = useMemo(() => {
+    if (!content) return null;
+    if (focusChunkId) return content.chunks.find((chunk) => chunk.chunk_id === focusChunkId) ?? null;
+    if (!locateByEvidence) return null;
+    return (target.quote ? content.chunks.find((chunk) => findQuoteRange(chunk.text, target.quote)) : undefined)
+      ?? (target.page ? content.chunks.find((chunk) => chunk.page === target.page) : undefined)
+      ?? null;
+  }, [content, focusChunkId, locateByEvidence, target.quote, target.page]);
   useEffect(() => {
     if (!focusedChunk) return;
     const timer = window.setTimeout(() => {
@@ -551,12 +495,12 @@ function PaperReader({ spaceId, target, onClose }: { spaceId: string; target: Re
       <header className="border-b border-line bg-white/80 p-5 backdrop-blur">
         <div className="flex items-start justify-between gap-4"><div><p className="eyebrow mb-2">Paper preview</p><h2 className="font-serif text-3xl leading-tight">{content?.paper.title ?? "Loading paper"}</h2>{content ? <p className="mt-2 text-sm text-muted">{content.paper.authors.join(", ") || content.paper.venue || "Unknown authors"} {content.paper.year ? `· ${content.paper.year}` : ""}</p> : null}</div><button className="btn h-10 w-10 p-0" onClick={onClose} aria-label="Close paper preview"><X className="h-4 w-4" /></button></div>
         {content ? <div className="mt-3 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-indigo-soft px-2 py-1 text-indigo-deep">{content.paper.source ?? "paper"}</span><span className="rounded-full bg-linen px-2 py-1 text-muted">{content.paper.ingest_status ?? "UNKNOWN"}</span>{external ? <a className="rounded-full bg-white px-2 py-1 text-indigo-deep hover:underline" href={external} target="_blank" rel="noreferrer">{content.paper.local_pdf_available ? "Open original PDF" : "External link"}</a> : null}{focusedChunk ? <button type="button" className="rounded-full bg-amber/15 px-2 py-1 font-medium text-ink hover:underline" onClick={() => document.querySelector(`[data-chunk-id="${CSS.escape(focusedChunk.chunk_id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>Cited passage · {focusedChunk.section || "Section unknown"}{focusedChunk.page ? ` · p. ${focusedChunk.page}` : ""}</button> : null}</div> : null}
-        {content && focusChunkId && !focusedChunk ? <p role="status" className="mt-3 rounded-2xl border border-amber/30 bg-amber/10 p-3 text-sm">The cited passage is no longer part of this paper&apos;s indexed text, so it cannot be highlighted.</p> : null}
+        {content && (focusChunkId || locateByEvidence) && !focusedChunk ? <p role="status" className="mt-3 rounded-2xl border border-amber/30 bg-amber/10 p-3 text-sm">The cited passage is no longer part of this paper&apos;s indexed text, so it cannot be highlighted.</p> : null}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-10">
         {error ? <p className="rounded-2xl bg-rose/10 p-4 text-rose">{error}</p> : null}
         {!content && !error ? <div className="skeleton h-96" /> : null}
-        {content ? <div className="mx-auto max-w-3xl space-y-8">{content.chunks.length === 0 ? <p className="rounded-2xl border border-amber/30 bg-amber/10 p-4 text-sm text-ink">No extractable text is available for citations. {content.paper.local_pdf_available ? "Open the original PDF above; scanned pages need OCR before they can be cited." : "Try an accessible PDF or abstract."}</p> : null}{content.chunks.map((chunk) => <ReaderChunk key={chunk.chunk_id} chunk={chunk} annotations={annotations.filter((note) => note.chunk_id === chunk.chunk_id)} onOpen={setActive} focused={chunk.chunk_id === focusChunkId} focusQuote={chunk.chunk_id === focusChunkId ? target.quote : null} />)}</div> : null}
+        {content ? <div className="mx-auto max-w-3xl space-y-8">{content.chunks.length === 0 ? <p className="rounded-2xl border border-amber/30 bg-amber/10 p-4 text-sm text-ink">No extractable text is available for citations. {content.paper.local_pdf_available ? "Open the original PDF above; scanned pages need OCR before they can be cited." : "Try an accessible PDF or abstract."}</p> : null}{content.chunks.map((chunk) => <ReaderChunk key={chunk.chunk_id} chunk={chunk} annotations={annotations.filter((note) => note.chunk_id === chunk.chunk_id)} onOpen={setActive} focused={chunk.chunk_id === focusedChunk?.chunk_id} focusQuote={chunk.chunk_id === focusedChunk?.chunk_id ? target.quote : null} />)}</div> : null}
       </div>
       {selection ? <div className="fixed z-[60] w-72 -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-card" style={{ left: selection.x, top: Math.max(selection.y - 12, 12) }}><p className="mb-2 line-clamp-2 text-xs text-muted">“{selection.quote}”</p><div className="flex gap-2"><button className="btn btn-primary h-9 px-3" onClick={() => void saveAnchor("")}>Highlight</button><button className="btn h-9 px-3" onClick={() => setDraft((value) => value || " ")}>Add note</button></div>{draft ? <div className="mt-2"><textarea className="input min-h-24" value={draft.trimStart()} onChange={(e) => setDraft(e.target.value)} placeholder="Attach a note" /><button className="btn btn-primary mt-2 h-9 px-3" onClick={() => void saveAnchor(draft.trim())}>Save</button></div> : null}</div> : null}
       {active ? <AnnotationCard note={active} onClose={() => setActive(null)} onDelete={async () => { await api.deleteNote(active.id); setActive(null); await loadAnnotations(); }} onSave={async (value) => { const updated = await api.updateNote(active.id, value); setActive(updated); await loadAnnotations(); }} /> : null}

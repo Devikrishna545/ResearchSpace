@@ -173,15 +173,18 @@ async def check_selected_item(db, user_id: str, body: PublishRequest) -> None:
             select(ComparisonReport).join(ResearchSpace, ResearchSpace.id == ComparisonReport.space_id)
             .where(ComparisonReport.id == body.source_id, ResearchSpace.user_id == user_id)
         )
-        categories = {"commonality": "commonalities", "contradiction": "contradictions", "gap": "gaps"}
-        if body.finding_kind not in categories or body.finding_index is None or report is None:
+        # Only shown findings of grounded reports can be shared; retired profile-only reports cannot.
+        categories = {"commonality": "commonalities", "contradiction": "contradictions", "gap": "candidate_gaps",
+                      "difference": "differences", "numerical": "numerical"}
+        grounded = report is not None and report.report_kind == "grounded"
+        if not grounded or body.finding_kind not in categories or body.finding_index is None:
             found = None
         else:
             paper_ids = set(report.paper_ids or [])
             available = set((await db.scalars(select(Paper.id).where(Paper.id.in_(paper_ids), Paper.owner_id == user_id))).all())
             if paper_ids - available:
-                raise HTTPException(409, "Legacy finding references missing paper evidence; repair it before publishing")
-            items = getattr(report, categories[body.finding_kind]) or []
+                raise HTTPException(409, "Finding references missing paper evidence; re-run the comparison before publishing")
+            items = ((report.report_json or {}).get("sections") or {}).get(categories[body.finding_kind]) or []
             found = report.id if body.finding_index < len(items) else None
     if not found:
         raise HTTPException(404, "Selected item not found")

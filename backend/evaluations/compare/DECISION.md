@@ -1,6 +1,8 @@
 # Compare slice: measured stop decision
 
 **Status: historical research record, not a shipped Compare implementation.**
+The shipped Compare module now follows the grounded design that grew out of
+these findings; see [docs/compare-workflow.md](../../../docs/compare-workflow.md).
 This note was carried forward from the unmerged `compare-rebuild` experiment.
 The production app on `main` has not adopted its elaborated comparison or
 side-by-side UI. Measurements used three runs per group with installed local

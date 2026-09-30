@@ -1,7 +1,7 @@
 ﻿import re
 from app.core.exceptions import VerdictParseError
 from app.schemas.verification import ReviewVerdict
-from app.agents.compare_agent import _extract_json
+from app.utils.model_json import extract_json as _extract_json
 from app.utils.model_json import field, list_items
 class VerdictParser:
     def parse(self,text:str)->ReviewVerdict:

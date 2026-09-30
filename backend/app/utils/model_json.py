@@ -1,9 +1,35 @@
 """Shape-only normalization for JSON returned by small local models."""
 
+import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
 LIST_ALIASES = ("items", "findings", "results", "data", "output")
+
+
+def _repair_json(text: str) -> str:
+    return re.sub(r",\s*([}\]])", r"\1", text.strip())
+
+
+def extract_json(text: str):
+    """Parse model output that may be fenced, wrapped in prose or carry trailing commas."""
+    candidates = [text.strip()]
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S | re.I)
+    if fenced:
+        candidates.append(fenced.group(1).strip())
+    for opener, closer in (("[", "]"), ("{", "}")):
+        start = text.find(opener)
+        end = text.rfind(closer)
+        if start != -1 and end > start:
+            candidates.append(text[start : end + 1])
+    last_error = None
+    for candidate in candidates:
+        try:
+            return json.loads(_repair_json(candidate))
+        except Exception as exc:
+            last_error = exc
+    raise ValueError(f"Could not parse JSON response: {last_error}")
 
 
 def field(obj: Mapping[str, Any], name: str, *aliases: str) -> Any:

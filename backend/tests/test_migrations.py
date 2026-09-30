@@ -14,7 +14,8 @@ import pytest
 from sqlalchemy import create_engine
 
 
-HEAD = "0007_chat_sessions"
+HEAD = "0008_grounded_compare"
+GROUNDED_TABLES = {"paper_evidence_builds", "document_artifacts", "evidence_facts", "llm_call_logs", "analysis_jobs", "comparison_findings", "literature_corpus_items"}
 
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -59,7 +60,7 @@ def inspect(path):
 def test_fresh_upgrade_and_scoped_identifiers(db_path):
     run_alembic(db_path, "upgrade", "head")
     names, version, violations = inspect(db_path)
-    assert names == set(legacy.m.tables) | {"auth_sessions", "alembic_version", "linkedin_oauth_states", "linkedin_connections", "linkedin_post_attempts", "legacy_claim_audits", "openalex_consents", "chat_sessions"}
+    assert names == set(legacy.m.tables) | {"auth_sessions", "alembic_version", "linkedin_oauth_states", "linkedin_connections", "linkedin_post_attempts",     "legacy_claim_audits", "openalex_consents", "chat_sessions"} | GROUNDED_TABLES
     assert version == HEAD
     assert not violations
     with closing(sqlite3.connect(db_path)) as db:

@@ -43,7 +43,7 @@ async def require_owned_resources(request: Request, user: User = Depends(current
             ):
                 raise HTTPException(404, "Resource not found")
         if request.method in {"POST", "PUT", "PATCH"} and space_id:
-            if request.url.path.endswith("/compare"):
+            if request.url.path.endswith("/compare-jobs"):
                 body = await request.json()
                 paper_ids = body.get("paper_ids", [])
                 if not isinstance(paper_ids, list):

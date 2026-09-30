@@ -262,6 +262,11 @@ class PaperService:
 
     async def _fetch_pdf_pages(self, url: str) -> list[str]:
         """Download a PDF safely and return its text page by page."""
+        data = await self._fetch_pdf_bytes(url)
+        return await asyncio.to_thread(_parse_pdf_pages, data) if data else []
+
+    async def _fetch_pdf_bytes(self, url: str) -> bytes | None:
+        """Download a PDF over validated public HTTPS with size and redirect limits."""
         try:
             async with asyncio.timeout(35):
                 async with httpx.AsyncClient(timeout=30.0, follow_redirects=False, headers={'User-Agent': self.settings.source_user_agent}) as c:
@@ -269,34 +274,34 @@ class PaperService:
                     for _ in range(6):
                         if not validate_public_https_url(current_url):
                             logger.warning('Rejected unsafe PDF URL')
-                            return []
+                            return None
                         async with c.stream('GET', current_url) as r:
                             if r.status_code in {301, 302, 303, 307, 308}:
                                 location = r.headers.get('location')
                                 if not location:
                                     logger.warning('Publisher PDF redirect has no location')
-                                    return []
+                                    return None
                                 current_url = urljoin(str(r.url), location)
                                 continue
                             r.raise_for_status()
                             if 'html' in r.headers.get('content-type', '').lower():
                                 logger.warning('Publisher returned HTML instead of a PDF')
-                                return []
+                                return None
                             data = bytearray()
                             async for chunk in r.aiter_bytes():
                                 data.extend(chunk)
                                 if len(data) > MAX_PDF_BYTES:
                                     logger.warning('Rejected oversized PDF download')
-                                    return []
+                                    return None
                             if bytes(data[:5]) != b'%PDF-':
                                 logger.warning('Rejected non-PDF publisher content')
-                                return []
-                            return await asyncio.to_thread(_parse_pdf_pages, bytes(data))
+                                return None
+                            return bytes(data)
                     logger.warning('Publisher PDF exceeded redirect limit')
-                    return []
+                    return None
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
             logger.warning('Publisher PDF unavailable (%s)', type(exc).__name__)
-            return []
+            return None
 
     async def _fetch_pdf_text(self, url: str) -> str | None:
         pages = await self._fetch_pdf_pages(url)

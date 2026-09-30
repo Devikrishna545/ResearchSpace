@@ -1,190 +1,144 @@
-# Compare Module – Current Workflow
+# Compare Module – Grounded Workflow
 
-This document describes how the Compare feature works on `main` today. It covers
-the models used, what is analysed at each step, and the known gaps compared with
-the target design in [comparetodos.txt](../comparetodos.txt).
+This document describes how the Compare feature works now. It implements
+[grounded_compare_implementation_plan.md](../grounded_compare_implementation_plan.md),
+motivated by the measurements in
+[DECISION.md](../backend/evaluations/compare/DECISION.md). The former
+profile-only compare (`CompareAgent`, `GapAgent`, `ProfileStore`, and
+`POST /v1/spaces/{id}/compare`) has been removed. Its old report rows stay in
+the database untouched, but they are hidden: the list omits them and opening
+one returns HTTP 410.
 
-## Models
+## Rules the code enforces
 
-All models run locally through Ollama. They are chosen by tier in
-[model_router.py](../backend/app/llm/model_router.py).
+1. A generated profile is never evidence. Findings cite page-aware source
+   artifacts parsed from the paper itself.
+2. Every shown factual finding resolves to a source span, page and paper
+   (the report's evidence appendix).
+3. A commonality needs validated facts from **every** paper it names. A direct
+   contradiction also needs comparable conditions, meaning a shared dataset or
+   population; otherwise it is downgraded to an *apparent contradiction*.
+4. Unsupported and insufficient findings are withheld from the report body.
+   Empty cells say "Insufficient evidence".
+5. Numbers are compared in Python (`numerics.py`), never by the model.
+6. Novelty is only assessed against an authorized corpus, with a coverage
+   disclosure. The system never says "proven novel".
+7. Embedding similarity only ranks retrieval candidates. It never gates
+   support, entity type or dimension relevance.
 
-| Tier | Model (`backend/.env`) | Default in `config.py` | Used in Compare for |
-|---|---|---|---|
-| MEDIUM | `llama3.2:3b` | `llama3.1:8b` | First try for the comparison and the gap analysis |
-| LARGE | `gemma3:latest` | `llama3.1:8b` | Paper profile extraction; retry for comparison and gaps; the reviewer's 3rd round |
-| VERIFY | `gemma3:latest` | `llama3.1:8b` | Reviewer, rounds 1–2 |
-| EMBED | `nomic-embed-text` | `nomic-embed-text` | Not used by Compare |
+## Models (pinned tags)
 
-### Time limits
+Settings live in [config.py](../backend/app/core/config.py). Tiers are defined in
+[tiers.py](../backend/app/grounded/tiers.py).
 
-| Setting | Value | Source |
-|---|---|---|
-| `OLLAMA_TIMEOUT_S` (each model call) | 120 s | `.env` |
-| `LOOP_WALL_CLOCK_CAP_MS` (review loop) | 120 000 ms | `.env` |
-| `LOOP_MAX_ITERATIONS` | 3 | default |
-| `LOOP_ACCEPTANCE_THRESHOLD` | 0.90 | default |
-| `COMPARE_TIMEOUT_S` (whole request) | 180 s | default |
-| `OLLAMA_NUM_CTX` | 8192 | default |
+| Tier | Text | Vision | Retrieval | Notes |
+|---|---|---|---|---|
+| `student` (default) | `qwen3:8b` | `qwen3-vl:8b-instruct` | `embeddinggemma:300m-qat-q4_0` | Typed extraction, validation, candidate comparison |
+| `weak` | `qwen3:4b` | `qwen3-vl:4b-instruct` | same | Candidates only; interpretive findings are always shown with a caveat |
+| `deep` | `qwen3:30b-thinking` | `qwen3-vl:32b-thinking` | same | Optional university hardware; same evidence rules |
 
-The UI says a comparison "can take up to 90 seconds". The real limit on the
-server is 180 s. If a comparison hits it, the server returns HTTP 504.
+Every call uses temperature 0, a fixed seed (`GROUNDED_SEED`, default 42),
+and an Ollama JSON schema. The vision model is the non-thinking `-instruct` variant: the
+thinking `qwen3-vl:8b` tag ignores `think=false` and spent its whole token budget
+reasoning without answering in a local test. Each report records the Ollama version, the model
+digests, prompt versions, parser version and seed. Chat and search keep
+`nomic-embed-text`. The EmbeddingGemma vectors live only in
+`document_artifacts`, the Compare evidence index.
 
 ## End-to-end flow
 
 ```
-UI: ComparePanel (pick ≥2 pinned papers, optional "refresh")
- │  POST /v1/spaces/{space_id}/compare?refresh=…   body: { paper_ids }
- ▼
-api/v1/compare.py  →  CompareService.compare()          (180 s overall limit)
- 1. Sort and deduplicate paper IDs → need ≥2, else error 422
- 2. Check the space is yours and every paper is pinned to it (else 404)
- 3. If not refresh: return the newest saved report for this exact paper set
- 4. ProfileStore.get_or_build()   ── one per paper, in parallel
- 5. CompareAgent.synthesize()     ── comparison table + commonalities + contradictions
- 6. GapAgent.identify_gaps()      ── research gaps
- 7. _verify()                     ── reviewer checks steps 5–6
- 8. _persist()                    ── saves a ComparisonReport row
- ▼
-UI: ComparisonView → table, Commonalities, Contradictions, Gaps, confidence badge
+UI: ComparePanel ── POST /v1/spaces/{id}/compare-jobs {paper_ids, refresh, check_novelty, tier}
+                     → 202 + job; UI polls GET /v1/compare-jobs/{job_id}; POST …/cancel stops it
+Background job (app/grounded/jobs.py), one at a time per process:
+ parsing            EvidenceBuilder: local upload → publisher PDF → ingest chunks → abstract
+                    pdfplumber text/tables/captions, heading-aware paragraph chunks (500–1,000 tokens,
+                    never across pages), scanned pages / uncaptured tables / figures → qwen3-vl on the
+                    rendered page only (candidate status)
+ indexing           EmbeddingGemma vectors per artifact
+ extracting_facts   per paper × per fact type: retrieval (similarity + section priors) → narrow extraction
+ validating_facts   provenance (code: source ID, quote, value in source), type (LLM), ownership + dimension (LLM)
+ comparing          deterministic entity comparison over validated facts; semantic comparison of
+                    research question / assumptions / methods / limitations / future work
+ computing_numerics sample sizes, splits, results (same metric + dataset + split), statistical checks
+ verifying_findings narrow per-finding verifier + policy → evidence status and display status
+ identifying_candidate_gaps  gaps citing validated facts from each relevant paper, then verified
+ checking_novelty_optional   corpus retrieval (top 20–50) + conservative labels + coverage
+ rendering_report   immutable report snapshot + comparison_findings rows
 ```
 
-```mermaid
-flowchart TD
-    A[ComparePanel: select ≥2 pinned papers] -->|POST /spaces/:id/compare| B[CompareService.compare]
-    B --> C{Valid space and pins?}
-    C -- no --> E1[404 / 422]
-    C -- yes --> D{refresh = false and saved report exists?}
-    D -- yes --> R[Return saved report]
-    D -- no --> P[ProfileStore.get_or_build per paper<br/>gemma3, temp 0]
-    P --> M[CompareAgent.synthesize<br/>llama3.2:3b → gemma3 → fixed fallback]
-    M --> G[GapAgent.identify_gaps<br/>llama3.2:3b → gemma3 → empty list]
-    G --> V[Review loop<br/>PeerReviewerAgent gemma3, ≤3 rounds]
-    V --> S[Save ComparisonReport]
-    S --> U[ComparisonView]
-```
+Evidence builds and facts persist per paper version. A later job reuses them.
+It also reuses the whole report when the builds, models and prompts are
+unchanged, so an interrupted job resumes cheaply when re-run.
 
-Other endpoints:
+## Fact types and validation
 
-- `GET /v1/spaces/{space_id}/comparisons`: lists previous reports (id, paper_ids, confidence, date).
-- `GET /v1/comparisons/{report_id}`: opens one report. If any paper it references has been deleted, the report is marked `verified=false` and shown with a warning.
+Fact types are defined in [fact_types.py](../backend/app/grounded/fact_types.py):
+research question, hypothesis, assumption, method, baseline, dataset,
+population, sample size, inclusion/exclusion criteria, preprocessing,
+train/test split, metric, result, uncertainty, statistical test, limitation and
+future work.
 
-## Step details
+A fact is **validated** only when all four checks pass:
 
-### Steps 1–3: Validation and saved reports
-
-File: [compare_service.py](../backend/app/services/compare_service.py)
-
-- The saved-report key is the sorted, deduplicated list of paper IDs.
-- The space must belong to the current user, and every paper must be pinned to it.
-- If `refresh` is false, the newest saved report with the same key is returned without calling any model.
-
-### Step 4: Paper profile
-
-Files: [profile_store.py](../backend/app/services/profile_store.py), prompt
-`prompts/templates/profile_extractor/`.
-
-- If a `PaperProfile` is already saved for the paper, it is reused. A refresh does **not** rebuild it.
-- Otherwise the input text is assembled in this order:
-  1. Title and abstract.
-  2. The first 3 chunks.
-  3. Chunks whose section name or text contains a section word: `abstract, introduction, method, experiment, evaluation, dataset, result, limitation, conclusion, future`.
-  4. The remaining chunks in order.
-  5. The total is capped at **12 000 characters**.
-- Chunks are chosen by keyword, not by embedding search.
-- **Model:** `gemma3` (LARGE tier), temperature 0, JSON mode.
-- **Output:** 7 free-text fields: `problem`, `method`, `dataset`, `metrics`, `results`, `limitations`, `future_work`.
-- No page numbers, quotes, or table or figure references are kept.
-
-### Step 5: Comparison
-
-Files: [compare_agent.py](../backend/app/agents/compare_agent.py), prompt
-`prompts/templates/compare_agent/`.
-
-- **Input:** the profiles only, labelled `P1`, `P2`, … The paper chunks are never sent.
-- **Output:**
-  - **Dimensions:** `problem, method, dataset, metrics, results, limitations`.
-  - **Rows:** one table row per dimension, with one cell per paper.
-  - **Commonalities:** `{text, paper_labels}`.
-  - **Contradictions:** `{topic, paper_a, paper_a_claim, paper_b, paper_b_claim}`.
-- **Tries, in order:**
-  1. `llama3.2:3b` (MEDIUM), JSON mode, temperature 0.1.
-  2. `gemma3` (LARGE), without JSON mode.
-  3. If both fail or return empty, a fixed fallback copies the raw profile fields into the table, with no commonalities or contradictions.
-- The JSON parser accepts several response shapes: fenced blocks, trailing commas, singular or plural keys, `output`/`data` wrappers, and cells given directly under `P1`/`P2` instead of nested under `cells`.
-
-### Step 6: Gaps
-
-Files: [gap_agent.py](../backend/app/agents/gap_agent.py), prompt
-`prompts/templates/gap_agent/`.
-
-- **Input:** the profiles plus the comparison from step 5.
-- **Output:** `{description, category, supporting_paper_labels}`.
-- **Categories:** `unexplored_combination`, `unaddressed_limitation`, `missing_baseline`, `under_studied_dataset`, `other`.
-- It tries the same two models in the same order as step 5. If both fail, it returns an empty list without any warning.
-
-### Step 7: Verification
-
-Files: [compare_service.py](../backend/app/services/compare_service.py),
-[loop.py](../backend/app/verification/loop.py),
-[policies.py](../backend/app/verification/policies.py),
-[peer_reviewer_agent.py](../backend/app/agents/peer_reviewer_agent.py).
-
-- **Evidence:** each paper's profile text becomes one evidence item, `profile-{paper_id}`.
-- **Draft:** each commonality, contradiction and gap becomes one claim citing those evidence items.
-- **Reviewer:** `gemma3` (VERIFY tier for rounds 1–2, LARGE for round 3), temperature 0, JSON mode. It labels each claim `SUPPORTED`, `PARTIAL`, `UNSUPPORTED`, `CONTRADICTED` or `MISCITED`, and gives an overall score.
-- **Approval:** a result is approved only if all of these hold:
-  - The score is at least 0.90.
-  - The verdict is `APPROVED`.
-  - No claim is `UNSUPPORTED`, `CONTRADICTED` or `MISCITED`.
-- **Loop:** at most 3 rounds, within the 120 s review limit.
-- **Confidence:** the lower of the reviewer's score and the share of claims labelled `SUPPORTED`.
-
-### Step 8: Saving and display
-
-- **Database:** a `ComparisonReport` row stores the paper_ids, matrix, commonalities, contradictions, gaps, confidence, and `_verification` (`verified`, `low_confidence_warning`).
-- **UI:** [space-workspace.tsx](../frontend/components/space-workspace.tsx) (`ComparePanel`, `ComparisonView`) shows:
-  - The comparison table.
-  - The Commonalities, Contradictions and Gaps sections, each with a share action.
-  - A confidence badge.
-
-## What is analysed
-
-| Item | Produced by | Grounded in |
+| Check | How | Fails when |
 |---|---|---|
-| 7 profile fields per paper | Profile extractor (gemma3) | Up to 12 000 characters of paper text |
-| 6-row comparison table | CompareAgent | Profiles only |
-| Commonalities | CompareAgent | Profiles only |
-| Contradictions | CompareAgent | Profiles only |
-| Gaps | GapAgent | Profiles + comparison |
-| Confidence / verified flag | PeerReviewerAgent | Profiles only |
+| Provenance | code (`validation.py`) | the source ID is unknown or belongs to another paper, the quote is not in the source (fuzzy ≥ 0.92 allowed), or the value is not in the source |
+| Type | narrow LLM check | e.g. "CBOW architecture" offered as a dataset |
+| Ownership | LLM check + rule | the value belongs to cited/related work; any fact sourced from a Related Work section fails |
+| Dimension | LLM check | the quote only mentions the dimension instead of stating it |
 
-## Known limitations
+The validators answer `uncertain` rather than forcing a pass. Uncertain and
+rejected facts stay in the report's audit record and are never compared.
 
-1. **Checks are only against the profiles.** A paper is read once, from at most 12 000 characters, when its profile is built. Every later step works on those generated summaries. "Verified" means "agrees with the model's own summary", not "agrees with the PDF".
-2. **The review loop cannot improve anything.** `FixedDraftAnswer` and `FixedEvidenceRetriever` always return the same draft and evidence, so extra rounds just re-review the same draft.
-3. **No similarity check and no both-papers rule.**
-   - No embedder is passed to `VerificationLoopDriver`, so the cosine similarity check never runs.
-   - The review question does not contain the words that trigger the rule requiring evidence from both papers (`both`, `shared`, `same`, `commonality`, …). A commonality supported by only one paper is not blocked.
-4. **Flagged claims are still shown.** Verification only sets `confidence`, `verified` and the warning. Unsupported findings are still saved and displayed.
-5. **The table itself is never checked.** Only commonalities, contradictions and gaps become claims.
-6. **Refresh does not rebuild profiles.** A bad profile stays until it is deleted from the database.
-7. **Gap failures are silent.** If both models fail, the report shows no gaps and gives no warning.
-8. **The UI time estimate is wrong.** The UI says 90 s, while the server allows up to 180 s. A comparison of several papers, each needing a new profile, can hit the limit and return a 504.
+## Parser normalization
 
-## Gap vs. target design ([comparetodos.txt](../comparetodos.txt))
+[normalizer.py](../backend/app/grounded/normalizer.py) is used by every call.
+It accepts strings where objects were requested, singular/plural keys, the
+`items`/`findings`/`results` wrappers, top-level `P1`/`P2` label maps,
+nested or direct table cells, fenced JSON, `<think>` blocks and trailing
+commas. Each raw output is stored in `llm_call_logs` with a `parse_status`.
+`parser_defect` means valid JSON that the code could not map, which is our
+bug. `model_invalid_json`, `model_empty` and `model_error` are model failures.
+`GET /v1/compare-jobs/{id}/diagnostics` reports them separately.
 
-| Target | Current state |
-|---|---|
-| Per-paper evidence record with quotes, page, section, table/figure IDs | Not implemented; a profile is 7 free-text fields |
-| Hypotheses, assumptions, dataset splits and criteria, baselines, statistical tests, uncertainty | Not extracted |
-| Retrieve 10–20 relevant chunks per question with EmbeddingGemma | Not used; keyword-based packing of 12 000 characters |
-| Numeric and statistical checks in code (Python/R) | Not implemented |
-| Figure, table and scanned-PDF analysis (Qwen3-VL) | Not implemented |
-| "Apparent contradiction" separate from real contradiction | Not implemented |
-| Novelty candidate checked against wider literature | Not implemented |
-| Confidence levels shown to users (Verified / Likely gap / Novelty candidate) | Only a single confidence badge |
-| Qwen3 8B Q4 as default comparison model | `llama3.2:3b` → `gemma3` |
+## Evidence statuses in the UI
 
-See [DECISION.md](../backend/evaluations/compare/DECISION.md) for measured
-experiments on grounded comparison that were not merged.
+| Status | Meaning | Shown |
+|---|---|---|
+| `DIRECTLY_EVIDENCED` | stated in the cited spans of every named paper | yes |
+| `NUMERICALLY_VERIFIED` | computed or checked in Python | yes |
+| `EVIDENCE_BACKED_INTERPRETATION` | interpretation the verifier found supported | yes |
+| `PARTIALLY_SUPPORTED` | part supported | yes, with a caveat |
+| `INSUFFICIENT_EVIDENCE` / `UNSUPPORTED` | — | withheld (listed under limitations) |
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/v1/spaces/{space_id}/compare-jobs` | Start a grounded compare job |
+| GET | `/v1/spaces/{space_id}/compare-jobs` | Recent jobs (used to resume after reload) |
+| GET | `/v1/compare-jobs/{job_id}` | Phase, progress, pending sections, warnings |
+| POST | `/v1/compare-jobs/{job_id}/cancel` | Cancel |
+| GET | `/v1/compare-jobs/{job_id}/diagnostics` | Parser vs model failure counts |
+| GET | `/v1/spaces/{space_id}/comparisons` | Grounded report summaries |
+| GET | `/v1/comparisons/{report_id}` | Grounded report (410 for retired profile-only reports) |
+| POST | `/v1/papers/{paper_id}/evidence/rebuild` | Rebuild a paper's evidence; older reports are flagged stale |
+| GET | `/v1/papers/{paper_id}/evidence` | Evidence ledger and audit record |
+| GET | `/v1/evidence/artifacts/{artifact_id}[/image]` | Source span / rendered page |
+| GET, POST, DELETE | `/v1/corpus`, `/v1/corpus/papers`, `/v1/corpus/items[/{id}]` | Authorized literature corpus |
+| GET | `/v1/grounded/tiers` | Tier capabilities and limitations |
+
+## Storage (migration `0008_grounded_compare`)
+
+`paper_evidence_builds`, `document_artifacts`, `evidence_facts`,
+`llm_call_logs`, `analysis_jobs`, `comparison_findings`,
+`literature_corpus_items`. In addition, `comparison_reports` gains
+`report_kind`, `report_json` and `job_id`.
+
+## Evaluation
+
+See [evaluations/compare/grounded/README.md](../backend/evaluations/compare/grounded/README.md).
+Until faculty approve a gold set and set the thresholds, the release gate
+cannot pass. Reports carry a banner saying findings are candidates or
+interpretations, not verified academic conclusions.

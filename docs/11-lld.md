@@ -308,9 +308,13 @@ Generated from live `http://localhost:8321/openapi.json`.
 | GET | `/v1/chat-sessions/{session_id}/turns` | Query `limit` 1 to 1000 (default 200) | Turns oldest first with citations and mentions | 404, 422 |
 | POST | `/v1/chat-sessions/{session_id}/compress` | Path `session_id` | Session with `summary`, `summary_turn_count` | 404, 409 fewer than 8 messages, 503 model unavailable |
 | GET | `/v1/turns/{turn_id}/verification` | Path `turn_id` | Verification iterations | 422 |
-| POST | `/v1/spaces/{space_id}/compare` | Query `refresh`, body `CompareRequest { paper_ids, refresh }` | Comparison report | 404, 422, timeout |
-| GET | `/v1/spaces/{space_id}/comparisons` | Path `space_id` | Comparison summaries | 404, 422 |
-| GET | `/v1/comparisons/{report_id}` | Path `report_id` | Comparison report | 404, 422 |
+| POST | `/v1/spaces/{space_id}/compare-jobs` | `CompareJobRequest { paper_ids, refresh, check_novelty, tier?, corpus_id }` | 202 `JobDTO` | 404, 422 |
+| GET | `/v1/compare-jobs/{job_id}` | Path `job_id` | `JobDTO` (phase, progress, pending sections, warnings) | 404 |
+| POST | `/v1/compare-jobs/{job_id}/cancel` | Path `job_id` | `JobDTO` | 404 |
+| GET | `/v1/spaces/{space_id}/comparisons` | Path `space_id` | Grounded report summaries | 404, 422 |
+| GET | `/v1/comparisons/{report_id}` | Path `report_id` | Grounded comparison report | 404, 410 retired profile-only report |
+| POST | `/v1/papers/{paper_id}/evidence/rebuild` | Optional query `tier` | 202 `JobDTO` | 404 |
+| GET | `/v1/papers/{paper_id}/evidence` | Path `paper_id` | Evidence ledger and audit record | 404 |
 | POST | `/v1/spaces/{space_id}/notes` | `NoteCreate` | Note DTO | 404, 422 |
 | GET | `/v1/spaces/{space_id}/notes` | Optional query `paper_id` | Notes | 404, 422 |
 | POST | `/v1/spaces/{space_id}/papers/{paper_id}/notes/auto` | Query `refresh` | Note DTO | 404, 422 |

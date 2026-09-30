@@ -222,23 +222,22 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant FE as ComparePanel
-  participant API as Compare API
-  participant CS as CompareService
-  participant Profiles as ProfileStore
-  participant CA as CompareAgent
-  participant GA as GapAgent
-  participant Loop as VerificationLoopDriver
+  participant API as Compare jobs API
+  participant Job as GroundedComparePipeline
+  participant Ev as EvidenceBuilder
+  participant Fx as FactExtractor + FactValidator
+  participant Cmp as Deterministic/Semantic comparators
+  participant Ver as FindingVerifier + GapAnalyzer
   participant DB as SQLite
-  FE->>API: paper_ids, refresh
-  API->>CS: compare(space_id, paper_ids)
-  CS->>DB: validate space and pins
-  CS->>DB: return newest cached report unless refresh
-  CS->>Profiles: get_or_build for each paper
-  CS->>CA: synthesize comparison matrix
-  CS->>GA: identify gaps
-  CS->>Loop: verify comparison conclusion over profile evidence
-  CS->>DB: persist comparison_report
-  API-->>FE: ComparisonReportDTO
+  FE->>API: POST compare-jobs {paper_ids, refresh, check_novelty}
+  API->>DB: validate space and pins, create analysis_job
+  API-->>FE: 202 job (then FE polls job state)
+  Job->>Ev: ensure versioned evidence build per paper
+  Job->>Fx: typed facts per paper and fact type, then validation
+  Job->>Cmp: compare validated facts, compute numerics in Python
+  Job->>Ver: verify findings, withhold unsupported, candidate gaps
+  Job->>DB: persist grounded comparison_report + comparison_findings
+  FE->>API: GET /comparisons/{report_id}
 ```
 
 ### 7.5 Web capture

@@ -15,12 +15,30 @@ class OllamaClient(LLMProvider):
     async def aclose(self)->None:
         if self._client is not None and self._owns_client:
             await self._client.aclose(); self._client=None
-    async def chat(self,messages:list[dict],model:str,temperature:float=0.0,json_format:bool=False)->str:
+    async def chat(self,messages:list[dict],model:str,temperature:float=0.0,json_format:bool=False,*,schema:dict|None=None,seed:int|None=None,think:bool|None=None,num_ctx:int|None=None,timeout:float|None=None,num_predict:int|None=None)->str:
         try:
-            payload={'model':model,'messages':messages,'stream':False,'keep_alive':self.settings.ollama_keep_alive,'options':{'temperature':temperature,'num_ctx':self.settings.ollama_num_ctx}}
-            if json_format: payload['format']='json'
-            r=await self._http().post(f'{self.base_url}/api/chat',json=payload); r.raise_for_status(); return r.json().get('message',{}).get('content','')
+            options={'temperature':temperature,'num_ctx':num_ctx or self.settings.ollama_num_ctx}
+            if seed is not None: options['seed']=seed
+            if num_predict is not None: options['num_predict']=num_predict
+            payload={'model':model,'messages':messages,'stream':False,'keep_alive':self.settings.ollama_keep_alive,'options':options}
+            if schema is not None: payload['format']=schema
+            elif json_format: payload['format']='json'
+            if think is not None: payload['think']=think
+            extra={'timeout':timeout} if timeout is not None else {}
+            r=await self._http().post(f'{self.base_url}/api/chat',json=payload,**extra); r.raise_for_status(); return r.json().get('message',{}).get('content','')
         except Exception as exc: raise LLMUnavailableError(f'Ollama chat unavailable: {exc}') from exc
+    async def version(self)->str|None:
+        try:
+            r=await self._http().get(f'{self.base_url}/api/version'); r.raise_for_status(); return r.json().get('version')
+        except Exception:
+            return None
+    async def model_digests(self)->dict[str,str]:
+        """Installed model tag -> content digest, so artifacts record exactly which weights ran."""
+        try:
+            r=await self._http().get(f'{self.base_url}/api/tags'); r.raise_for_status()
+            return {m.get('name') or m.get('model'):m.get('digest','') for m in r.json().get('models',[]) if m.get('name') or m.get('model')}
+        except Exception:
+            return {}
     async def chat_stream(self,messages:list[dict],model:str,temperature:float=0.0)->AsyncIterator[str]:
         try:
             async with self._http().stream('POST',f'{self.base_url}/api/chat',json={'model':model,'messages':messages,'stream':True,'keep_alive':self.settings.ollama_keep_alive,'options':{'temperature':temperature}}) as r:
