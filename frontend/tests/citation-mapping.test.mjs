@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mapCitationOccurrences } from "../lib/citation-mapping.ts";
+import { mapCitationOccurrences } from "../features/chat/citation-mapping.ts";
 
 test("repeated chunk markers open the excerpt aligned to each claim", () => {
   const first = { chunk_id: "shared", quote: "first passage", claim_text: "First claim" };

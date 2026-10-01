@@ -2,16 +2,16 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 
 from app.core.auth import current_user, owner_id
-from app.core.dependencies import SessionLocal
-from app.models.chat_session import ChatSession
-from app.models.chunk import Chunk
-from app.models.comparison_report import ComparisonReport
-from app.models.note import Note
-from app.models.paper import Paper
-from app.models.pin import Pin
-from app.models.research_space import ResearchSpace
-from app.models.turn import Turn
-from app.models.user import User
+from app.db.session import SessionLocal
+from app.modules.chat.orm.chat_session import ChatSession
+from app.modules.papers.orm.chunk import Chunk
+from app.modules.compare.orm.comparison_report import ComparisonReport
+from app.modules.notes.orm import Note
+from app.modules.papers.orm.paper import Paper
+from app.modules.spaces.orm.pin import Pin
+from app.modules.spaces.orm.research_space import ResearchSpace
+from app.modules.chat.orm.turn import Turn
+from app.modules.auth.orm.user import User
 
 
 async def ensure_space_owned(db, space_id: str) -> None:

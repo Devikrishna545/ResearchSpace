@@ -5,7 +5,7 @@ install:
 migrate:
 	cd $(BACKEND) && $(PYTHON) -m scripts.migrate
 run:
-	cd $(BACKEND) && $(PYTHON) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port 8000
+	$(PYTHON) app.py
 test:
 	cd $(BACKEND) && $(PYTHON) -m pytest
 lint:

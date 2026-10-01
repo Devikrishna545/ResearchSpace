@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { accountInitials, parseThemePreference, resolveTheme, themeBootstrapScript } from "../lib/theme.ts";
+import { accountInitials, parseThemePreference, resolveTheme, themeBootstrapScript } from "../lib/utils/theme.ts";
 
 function boot(saved, systemDark, storageThrows = false) {
   const document = { documentElement: { dataset: {} } };

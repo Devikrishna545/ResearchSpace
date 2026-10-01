@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 where = ["."]
 include = ["app*"]
 [tool.setuptools.package-data]
-app = ["prompts/templates/**/*.jinja", "prompts/*.yaml"]
+app = ["platform/llm/prompts/templates/**/*.jinja", "platform/llm/prompts/*.yaml"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

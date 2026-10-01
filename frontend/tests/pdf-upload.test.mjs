@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { File } from "node:buffer";
-import { api, ApiError, setCsrfToken } from "../lib/api.ts";
-import { MAX_PDF_BYTES, pdfUploadError } from "../lib/pdf-upload.ts";
+import { api, ApiError, setCsrfToken } from "../lib/api/client.ts";
+import { MAX_PDF_BYTES, pdfUploadError } from "../features/papers/pdf-upload.ts";
 
 test("PDF upload selection handles empty, oversized, and wrong extensions", () => {
   assert.equal(pdfUploadError({ name: "book.pdf", size: 1234 }), null);

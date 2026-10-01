@@ -16,17 +16,17 @@ from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
-from app.agents.query_planner import QueryPlanner
-from app.agents.ranking_agent import RankingAgent
-from app.api.v1.search import source_adapters
+from app.modules.discovery.query_planner import QueryPlanner
+from app.modules.discovery.ranking import RankingAgent
+from app.modules.discovery.api import source_adapters
 from app.core.config import get_settings
-from app.schemas.paper import Paper, RawPaperRecord
-from app.schemas.search import SearchFilters, SearchPlan
-from app.sources.deduplicator import Deduplicator
-from app.sources.http_client import close_shared_source_client
-from app.sources.normalizer import Normalizer
-from app.sources.registry import SourceRegistry
-from app.utils.identifiers import canonical_arxiv_id, canonical_doi
+from app.modules.papers.schemas.paper import Paper, RawPaperRecord
+from app.modules.discovery.schemas import SearchFilters, SearchPlan
+from app.modules.discovery.providers.deduplicator import Deduplicator
+from app.platform.http.client import close_shared_source_client
+from app.modules.discovery.providers.normalizer import Normalizer
+from app.modules.discovery.providers.registry import SourceRegistry
+from app.shared.identifiers import canonical_arxiv_id, canonical_doi
 
 BACKEND = Path(__file__).resolve().parents[1]
 QUERIES = BACKEND / "evaluations" / "ranking_queries.json"

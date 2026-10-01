@@ -5,15 +5,16 @@ from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import OperationalError
-from app.api.router import api_router
+from app.api.v1.router import api_router
 from app.core.auth import _active_user_id, prepare_setup_token
 from app.core.config import get_settings
-from app.core.dependencies import engine
+from app.db import models
+from app.db.session import engine
 from app.core.logging import configure_logging
-from app.services.ingest_store import rehydrate_from_db
-from app.llm.ollama_client import close_shared_ollama_client
-from app.sources.http_client import close_shared_source_client
-from app.sources.result_cache import clear_shared_source_result_cache
+from app.platform.retrieval.ingest_store import rehydrate_from_db
+from app.platform.llm.ollama_client import close_shared_ollama_client
+from app.platform.http.client import close_shared_source_client
+from app.platform.cache.source_results import clear_shared_source_result_cache
 from app.core.upload_limit import UploadBodyLimitMiddleware
 @asynccontextmanager
 async def lifespan(app:FastAPI):

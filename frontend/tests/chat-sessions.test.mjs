@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeMentionQuery, canCompress, insertMention, neighborSession, presentMentions, sortSessions, splitMentions, summarizedCount } from "../lib/chat-sessions.ts";
+import { activeMentionQuery, canCompress, insertMention, neighborSession, presentMentions, sortSessions, splitMentions, summarizedCount } from "../features/chat/chat-sessions.ts";
 
 const session = (id, extra = {}) => ({ id, space_id: "s", title: id, pinned: false, archived: false, summary: null, summary_turn_count: 0, turn_count: 0, ...extra });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isCurrentSpaceSnapshot } from "../lib/dashboard-state.ts";
+import { isCurrentSpaceSnapshot } from "../features/spaces/dashboard-state.ts";
 
 function deferred() {
   let resolve;

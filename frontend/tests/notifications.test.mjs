@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { legacyNoticeKey } from "../lib/notifications.ts";
+import { legacyNoticeKey } from "../features/auth/notifications.ts";
 
 test("the same legacy warning stays dismissed on page navigation", () => {
   const warning = { foreign_key_violations: 17, comparison_orphans: 3, message: "Review missing evidence." };

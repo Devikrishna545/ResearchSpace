@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { AuthShell } from "@/components/auth-shell";
-import { ThemeProvider } from "@/components/theme-provider";
-import { themeBootstrapScript } from "@/lib/theme";
+import { AuthShell } from "@/features/auth/components/auth-shell";
+import { ThemeProvider } from "@/components/ui/theme-provider";
+import { themeBootstrapScript } from "@/lib/utils/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {

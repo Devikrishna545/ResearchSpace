@@ -62,7 +62,7 @@ performed elsewhere and a readable file is uploaded.
 
 ### Prerequisites
 
-- Python 3.13.
+- Python 3.13 or newer.
 - Node.js 22.
 - Ollama running locally on `http://localhost:11434`.
 - Ollama models pulled locally:
@@ -79,17 +79,70 @@ ollama pull embeddinggemma:300m-qat-q4_0
 
 The checked-in backend defaults still name older `llama3.1:8b` values in `backend\.env.example`, but the delivered local configuration uses `llama3.2:3b`, `gemma3:latest`, and `nomic-embed-text`. Compare uses its own pinned models; see [docs/compare-workflow.md](docs/compare-workflow.md) for the weak-laptop (`qwen3:4b`, `qwen3-vl:4b-instruct`) and university deep-review tiers.
 
-### Backend
+### One-time setup
+
+Install dependencies and explicitly migrate the database before launching. Start
+from the repository root; the migration retains a backup of an existing SQLite
+database (see the migration section below).
 
 ```powershell
 cd backend
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[test]"
 .\.venv\Scripts\python.exe -m scripts.migrate
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8321 --reload
+cd ..\frontend
+npm install
+cd ..
 ```
 
-Backend URL: `http://localhost:8321`. Live OpenAPI: `http://localhost:8321/openapi.json`.
+### Start both servers with one command
+
+From the repository root:
+
+```powershell
+python app.py
+```
+
+Open `http://localhost:3000`. The API is `http://localhost:8321`, with live OpenAPI
+at `http://localhost:8321/openapi.json`. `make run` and `.\make.ps1 run` invoke
+the same launcher.
+
+The launcher prefers `backend\.venv\Scripts\python.exe` on Windows or
+`backend/.venv/bin/python` on macOS/Linux; otherwise it uses the Python interpreter
+running `app.py` and checks that it is 3.13+. It runs Uvicorn from
+`backend` and the installed Next.js development CLI through Node from `frontend`
+(equivalent to the current `npm run dev` script, without an npm shell).
+Backend `.env`, frontend environment files, relative database paths, uploads,
+and existing user data retain their current locations. The root `app.py` is
+only a supervisor; backend `app.main:app` is imported in a separate backend
+process, not from the root module. The combined launcher does not enable API
+reload, so backend startup failures terminate supervision rather than leaving a
+reloader alive with no working API. The standalone backend command below retains
+the optional reload workflow.
+
+Both servers bind to loopback only. Ports 8321 and 3000 must be free; existing
+servers are never reused or stopped, and an explicit Next.js port prevents
+automatic fallback to another port. Ctrl+C stops both owned process trees;
+either server exiting also stops the other and returns a failure status.
+Windows uses an owned Job Object (including Node/worker descendants), with
+a gated base-Python child so no server starts before ownership is established;
+macOS/Linux use separate process groups. Startup and cleanup errors remain
+visible in the terminal. A restrictive Windows host that rejects Job Object
+assignment fails explicitly instead of starting an unsupervised server.
+
+This command does **not** install dependencies, run schema migrations, reset
+accounts, or start/stop Ollama. Keep your existing Ollama service running and
+pull the required models separately. Normal backend startup still performs its
+existing schema checks and account-setup behavior.
+
+### Standalone backend (optional)
+
+To run only the API, from the repository root:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8321 --reload
+```
 
 ### SQLite schema migrations (backend)
 
@@ -195,12 +248,11 @@ grant as well, the member must remove the app in LinkedIn Permitted Services.
 The optional integration has mock coverage; live authorization/posting cannot
 be verified without an approved app, HTTPS callback, and real member consent.
 
-### Frontend
+### Standalone frontend (optional)
 
 ```powershell
 cd frontend
-npm install
-npm run dev
+npm run dev -- --hostname 127.0.0.1 --port 3000
 ```
 
 Frontend URL: `http://localhost:3000`.
@@ -294,28 +346,26 @@ A user asks a question inside a research space. The backend rewrites referential
 
 ## Project layout
 
+See [File structure](docs/03-file-structure.md) for the complete current layout,
+feature boundaries, and retained compatibility paths. Key entry points:
+
 ```text
 research-assistant\
+  app.py                   single-command FastAPI + Next.js launcher
   backend\
     app\
-      agents\              LLM-facing answer, reviewer, compare, gap, note, memory, and query agents
-      api\v1\              FastAPI route modules
-      core\                settings, database dependencies, startup migrations, exceptions
-      llm\                 Ollama client and model router
-      models\              SQLAlchemy tables
-      retrieval\           dense, sparse, fusion, rerank, MMR, context packing, query rewriting
-      schemas\             Pydantic request and response contracts
-      services\            orchestration, spaces, papers, notes, memory, compare, health
-      sources\             scholarly and web source adapters, taxonomy, registry, dedupe
-      verification\        loop driver, policies, scoring, trail persistence
-      vectorstore\         in-memory dev vector store and Qdrant health stub
+      main.py              FastAPI application (app.main:app)
+      api\v1\router.py     central API router
+      api\router.py        retained compatibility shim
+      modules\compare\
+        grounded\          active grounded comparison implementation
     data\dev.db            SQLite development database
-    tests\                 backend tests
+    tests\
+      unit\compare\        comparison unit tests
+      test_launcher.py     isolated launcher tests
   frontend\
     app\                   Next.js app routes
-    components\            dashboard, workspace, reader, notes, compare, markdown, badges
-    lib\                   API client, shared types, utilities
-  docs\                    design-phase docs plus current HLD and LLD
+  docs\03-file-structure.md complete current project structure
 ```
 
 ## Testing and validation commands
@@ -329,6 +379,29 @@ from the extracted project root in a separate shell.
 cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+Comparison unit tests are in
+[`backend/tests/unit/compare`](backend/tests/unit/compare). Run only those tests
+from the repository root:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend\tests\unit\compare -q
+```
+
+Launcher-only checks (from the repository root) do not import the backend or
+touch a database:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend\tests\test_launcher.py -q
+# Optional real-process smoke tests: ephemeral ports and dummy Python/Node trees only.
+$env:RSPACE_LAUNCHER_RUNTIME_TEST = '1'
+.\backend\.venv\Scripts\python.exe -m pytest backend\tests\test_launcher.py -q
+Remove-Item Env:RSPACE_LAUNCHER_RUNTIME_TEST
+```
+
+The opt-in tests verify cleanup after both a child exit and an interrupt, without
+launching FastAPI, Next.js, or Ollama. On macOS/Linux, set
+`RSPACE_LAUNCHER_RUNTIME_TEST=1` for the equivalent pytest command.
 
 Frontend validation commands:
 

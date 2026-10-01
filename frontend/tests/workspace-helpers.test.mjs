@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findQuoteRange } from "../lib/quote-highlight.ts";
-import { allSelected, mapWithConcurrency, toggleAll, toggleOne } from "../lib/selection.ts";
-import { hasMoreDetail, memoryHeadline, memoryKey } from "../lib/memory-items.ts";
+import { findQuoteRange } from "../features/papers/quote-highlight.ts";
+import { allSelected, mapWithConcurrency, toggleAll, toggleOne } from "../lib/utils/selection.ts";
+import { hasMoreDetail, memoryHeadline, memoryKey } from "../features/spaces/memory-items.ts";
 
 test("cited quotes are found despite whitespace, case and truncation", () => {
   const text = "Intro.  The   model Reduces\nhallucination by 30% on long inputs. End.";

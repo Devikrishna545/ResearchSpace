@@ -1,8 +1,8 @@
 from fastapi import APIRouter,Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
-from app.core.dependencies import get_config,get_db_session
-from app.services.health_service import HealthService
+from app.db.session import get_config,get_db_session
+from app.platform.observability.health import HealthService
 router=APIRouter()
 @router.get('/health')
 async def health(settings:Settings=Depends(get_config),session:AsyncSession=Depends(get_db_session)): return await HealthService(settings,session).check()

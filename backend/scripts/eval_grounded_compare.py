@@ -17,12 +17,12 @@ from sqlalchemy import select
 
 from app.core.auth import _active_user_id
 from app.core.config import get_settings
-from app.core.dependencies import SessionLocal
-from app.grounded.evaluation import aggregate, evaluate_pair, release_gate
-from app.grounded.jobs import CompareJobService
-from app.models.grounded import AnalysisJob, LLMCallLog
-from app.schemas.grounded import TERMINAL_STATES, CompareJobRequest
-from app.services.compare_service import CompareService
+from app.db.session import SessionLocal
+from app.modules.compare.grounded.evaluation import aggregate, evaluate_pair, release_gate
+from app.modules.compare.grounded.jobs import CompareJobService
+from app.modules.compare.orm.grounded import AnalysisJob, LLMCallLog
+from app.modules.compare.schemas.grounded import TERMINAL_STATES, CompareJobRequest
+from app.modules.compare.service import CompareService
 
 BACKEND = Path(__file__).resolve().parents[1]
 

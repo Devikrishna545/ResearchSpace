@@ -2,7 +2,7 @@ import re
 
 from starlette.responses import JSONResponse
 
-from app.services.paper_service import MAX_PDF_BYTES
+from app.modules.papers.service import MAX_PDF_BYTES
 
 MAX_UPLOAD_BODY_BYTES = MAX_PDF_BYTES + 1024 * 1024
 _UPLOAD_PATH = re.compile(r"^/v1/spaces/[^/]+/papers/upload$")

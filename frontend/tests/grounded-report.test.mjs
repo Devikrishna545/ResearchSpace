@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findingSources, isTerminalJob, phaseIndex, sourceLocation, statusMeta } from "../lib/grounded-report.ts";
+import { findingSources, isTerminalJob, phaseIndex, sourceLocation, statusMeta } from "../features/compare/grounded-report.ts";
 
 test("job terminal states and phase ordering", () => {
   assert.equal(isTerminalJob({ state: "completed_with_warnings" }), true);

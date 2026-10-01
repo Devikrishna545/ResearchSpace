@@ -6,13 +6,13 @@ import json
 import statistics
 from pathlib import Path
 
-from app.agents.ranking_agent import RankingAgent
-from app.schemas.paper import RawPaperRecord
-from app.schemas.search import SearchPlan
-from app.sources.deduplicator import Deduplicator
-from app.sources.normalizer import Normalizer
-from app.utils.identifiers import canonical_arxiv_id, canonical_doi
-from app.utils.text import tokenize
+from app.modules.discovery.ranking import RankingAgent
+from app.modules.papers.schemas.paper import RawPaperRecord
+from app.modules.discovery.schemas import SearchPlan
+from app.modules.discovery.providers.deduplicator import Deduplicator
+from app.modules.discovery.providers.normalizer import Normalizer
+from app.shared.identifiers import canonical_arxiv_id, canonical_doi
+from app.shared.text import tokenize
 from scripts.eval_ranking import CACHE, QUERIES, cached, read_query_set, target_matches
 
 

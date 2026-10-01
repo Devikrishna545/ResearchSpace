@@ -14,9 +14,9 @@ from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy import delete, func, select
 
 from app.core.config import get_settings
-from app.core.dependencies import SessionLocal
-from app.models.auth_session import AuthSession
-from app.models.user import User
+from app.db.session import SessionLocal
+from app.modules.auth.orm.auth_session import AuthSession
+from app.modules.auth.orm.user import User
 
 COOKIE = "ra_session"
 CSRF_COOKIE = "ra_csrf"

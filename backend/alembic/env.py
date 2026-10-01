@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.engine import make_url
 
-from app.models import Base
+from app.db.models import Base
 
 config = context.config
 load_dotenv(Path(config.config_file_name).parent / ".env", override=False)
