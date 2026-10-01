@@ -1,52 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
-import { Brain, ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleCheck, CircleHelp, Lightbulb, MessageSquare, RefreshCw, RotateCcw, X } from "lucide-react";
-import type { Memory } from "@/lib/types";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleCheck, MessageSquare, RotateCcw } from "lucide-react";
 import { hasMoreDetail, memoryHeadline, memoryKey } from "@/features/spaces/memory-items";
 import { cn, dateLabel } from "@/lib/utils";
 import { Markdown } from "@/components/ui/markdown";
-import { RailCard } from "@/components/ui/module-layout";
+import { useWorkspaceState } from "../use-workspace-state";
+import { isRecord, isStringArray } from "../workspace-state";
 
-const resolvedStorageKey = (spaceId: string) => `r-space:memory-resolved:${spaceId}`;
-
-/**
- * Space memory lives in each module's context rail. It stays closed until the user
- * opens it, then shows the rolling summary plus interactive findings and open questions.
- */
-export function SpaceMemoryCard({ spaceId, memory, loading, open, onOpenChange, onRefresh, onAsk }: {
-  spaceId: string;
-  memory: Memory | null;
-  loading?: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onRefresh: () => void;
-  onAsk?: (text: string) => void;
-}) {
-  const findings = memory?.findings ?? [];
-  const questions = memory?.open_questions ?? [];
-  if (!open) {
-    return <RailCard title="Space memory" icon={<Brain className="h-5 w-5 text-indigo-deep" />}>
-      <p className="text-sm text-muted">Rolling summary, key findings and open questions distilled from your conversations.</p>
-      <button type="button" className="btn mt-3 w-full" onClick={() => onOpenChange(true)} aria-expanded={false}><Brain className="h-4 w-4" />Open space memory</button>
-    </RailCard>;
-  }
-  return <RailCard title="Space memory" icon={<Brain className="h-5 w-5 text-indigo-deep" />} actions={<>
-    <button type="button" className="btn h-8 w-8 p-0" onClick={onRefresh} aria-label="Refresh space memory" title="Refresh"><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></button>
-    <button type="button" className="btn h-8 w-8 p-0" onClick={() => onOpenChange(false)} aria-label="Close space memory" title="Close" aria-expanded><X className="h-4 w-4" /></button>
-  </>}>
-    {!memory && loading ? <div className="skeleton h-40" /> : null}
-    {!memory && !loading ? <p className="text-sm text-muted">Space memory is unavailable right now.</p> : null}
-    {memory ? <div className="space-y-4">
-      <RollingSummary summary={memory.rolling_summary} updatedAt={memory.updated_at} />
-      <MemorySection spaceId={spaceId} kind="findings" title="Findings" icon={<Lightbulb className="h-4 w-4 text-amber" />} items={findings} empty="Findings appear after a few grounded answers." onAsk={onAsk} />
-      <MemorySection spaceId={spaceId} kind="questions" title="Open questions" icon={<CircleHelp className="h-4 w-4 text-indigo-deep" />} items={questions} empty="No open questions recorded yet." onAsk={onAsk} />
-    </div> : null}
-  </RailCard>;
-}
-
-function RollingSummary({ summary, updatedAt }: { summary?: string | null; updatedAt?: string | null }) {
+export function RollingSummary({ summary, updatedAt }: { summary?: string | null; updatedAt?: string | null }) {
   const [expanded, setExpanded] = useState(false);
   if (!summary) return <p className="rounded-2xl border border-line bg-paper p-3 text-sm text-muted">No rolling summary yet.</p>;
   return <div className="rounded-2xl border border-line bg-paper p-3">
@@ -56,16 +19,18 @@ function RollingSummary({ summary, updatedAt }: { summary?: string | null; updat
   </div>;
 }
 
-function MemorySection({ spaceId, kind, title, icon, items, empty, onAsk }: { spaceId: string; kind: "findings" | "questions"; title: string; icon: ReactNode; items: string[]; empty: string; onAsk?: (text: string) => void }) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState("");
-  const [resolved, setResolved] = useState<Set<string>>(new Set());
+interface MemoryView { expanded: string[]; filter: string; resolved: string[] }
+function validMemoryView(value: unknown): value is MemoryView {
+  return isRecord(value) && isStringArray(value.expanded) && isStringArray(value.resolved) && typeof value.filter === "string";
+}
+export function MemorySection({ spaceId, kind, title, icon, items, empty, onAsk }: { spaceId: string; kind: "findings" | "questions"; title: string; icon: ReactNode; items: string[]; empty: string; onAsk?: (text: string) => void }) {
+  const [view, setView] = useWorkspaceState<MemoryView>(spaceId, `context-${kind}`, { expanded: [], filter: "", resolved: [] }, validMemoryView);
+  const expanded = useMemo(() => new Set(view.expanded), [view.expanded]);
+  const resolved = useMemo(() => new Set(view.resolved), [view.resolved]);
+  const filter = view.filter;
+  const setFilter = (value: string) => setView((old) => ({ ...old, filter: value }));
+  const setExpanded = (value: Set<string>) => setView((old) => ({ ...old, expanded: [...value] }));
   const trackable = kind === "questions";
-
-  useEffect(() => {
-    if (!trackable) return;
-    try { setResolved(new Set(JSON.parse(window.localStorage.getItem(resolvedStorageKey(spaceId)) ?? "[]") as string[])); } catch { setResolved(new Set()); }
-  }, [spaceId, trackable]);
 
   const entries = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -79,15 +44,10 @@ function MemorySection({ spaceId, kind, title, icon, items, empty, onAsk }: { sp
   const openCount = trackable ? items.filter((text) => !resolved.has(memoryKey(text))).length : items.length;
 
   function toggle(key: string) {
-    setExpanded((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+    setView((old) => ({ ...old, expanded: old.expanded.includes(key) ? old.expanded.filter((item) => item !== key) : [...old.expanded, key] }));
   }
   function toggleResolved(key: string) {
-    setResolved((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      try { window.localStorage.setItem(resolvedStorageKey(spaceId), JSON.stringify([...next])); } catch { /* storage may be unavailable */ }
-      return next;
-    });
+    setView((old) => ({ ...old, resolved: old.resolved.includes(key) ? old.resolved.filter((item) => item !== key) : [...old.resolved, key] }));
   }
 
   return <section aria-label={title}>

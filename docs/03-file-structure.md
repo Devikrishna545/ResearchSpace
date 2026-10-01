@@ -151,9 +151,25 @@ components live in [components/ui](../frontend/components/ui). The shared HTTP
 client is [lib/api/client.ts](../frontend/lib/api/client.ts); shared contracts
 remain in [lib/types.ts](../frontend/lib/types.ts).
 
-Route files stay under `frontend/app`. The large workspace component was moved
-without splitting or redesigning its behavior. Tailwind scans the feature tree,
-and the frontend tests cover the relocated helpers and API contracts.
+Route files stay under `frontend/app`. The workspace shell owns module navigation
+and a workspace header with shared context controls. Library, pinned-paper controls, and the paper reader
+live in `features/papers/components`; the notes editor lives in
+`features/notes/components`. Chat and Compare keep their own state and presentation
+helpers. Tailwind scans the feature tree.
+
+Visited modules stay mounted while hidden, so active requests and input state
+survive module switches. `features/spaces/use-workspace-state.tsx` persists
+validated view state in `sessionStorage`, scoped by authenticated user, space, and
+module. It never persists credentials or browser `File` contents. Shared task
+events are defined in `lib/task-events.ts`; the auth feature's notification center
+stores bounded, per-user read/dismiss history in the same browser tab.
+
+`features/spaces/components/space-context.tsx` integrates context into the workspace
+header rather than a standalone card. Its expandable content displays the existing server memory
+alongside recent saved notes, conversation activity, and visible comparison
+findings. It refreshes after tasks and periodically while the page is visible.
+This is a read-side overview, not a replacement for the backend memory or evidence
+pipeline. Findings and Open questions are separate shared sections.
 
 ## Data, configuration, and review archive
 

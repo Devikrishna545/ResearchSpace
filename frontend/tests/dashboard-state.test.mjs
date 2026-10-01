@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { isCurrentSpaceSnapshot } from "../features/spaces/dashboard-state.ts";
+
+test("dashboard no longer requests or displays backend readiness", () => {
+  const source = readFileSync(new URL("../features/spaces/components/dashboard.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /api\.health\(|healthLabel|Backend ready/);
+  assert.match(source, /api\.spaces\(\)/);
+  assert.match(source, /<BackendDown message=\{error\}/);
+});
 
 function deferred() {
   let resolve;

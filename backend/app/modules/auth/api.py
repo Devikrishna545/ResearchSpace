@@ -97,12 +97,19 @@ async def status(request: Request, response: Response):
             consent = await db.get(OpenAlexConsent, user.id)
             if user.is_admin:
                 audit = await db.get(LegacyClaimAudit, user.id)
-                if audit and (audit.foreign_key_violations or audit.comparison_orphans):
-                    warning = {
-                        "foreign_key_violations": len(audit.foreign_key_violations),
-                        "comparison_orphans": len(audit.comparison_orphans),
-                        "message": "Legacy references are degraded; missing papers/chunks are unavailable. Run the local audit and repair from authentic evidence.",
-                    }
+                if audit:
+                    # The claim audit is an immutable setup snapshot, not current health.
+                    violations = (await db.execute(text("PRAGMA foreign_key_check"))).all()
+                    paper_ids = set((await db.scalars(select(Paper.id))).all())
+                    reports = (await db.scalars(select(ComparisonReport.paper_ids))).all()
+                    orphan_count = sum(bool(set(ids or []) - paper_ids) for ids in reports)
+                    if violations or orphan_count:
+                        warning = {
+                            "foreign_key_violations": len(violations),
+                            "comparison_orphans": orphan_count,
+                            "message": "Current saved-data check: some records reference missing papers or other records. "
+                            "Run the local read-only audit for details. No records have been changed.",
+                        }
     return {"setup_required": setup_required, "authenticated": user is not None, "user": user_dto(user) if user else None, "csrf_token": csrf, "legacy_warning": warning, "openalex_consent": consent_dto(consent) if user else None}
 
 

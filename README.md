@@ -28,6 +28,48 @@ navy/teal/orange rather than the app's existing indigo accent.
 - Explicit Alembic migrations with a retained SQLite backup and fail-closed startup; individual note/finding sharing through edited copy, mailto, a locally generated PNG, and optional separately connected LinkedIn member posting.
 - Account Settings in the profile-avatar menu: administrators open separate create-user and password-reset dialogs; each browser can choose Light, Dark, or System appearance. The System choice follows OS theme changes; no profile photo upload is required.
 
+### Workspace UI and continuity
+
+- Library, Chat, Compare, and Notes keep their context when switching modules.
+  Drafts, filters, selections, and resumable request/report identifiers are saved
+  per account and space in the **current browser tab** and restored after reload.
+  Closing the tab ends this temporary storage; saved server data is unaffected.
+- Pending chat questions remain visible while answers are generated. After a
+  reload, an uncertain request is clearly labeled and can be checked against saved
+  history or restored to a draft. It is never automatically resent. Browser file
+  selections cannot be restored after reload; select the file again if needed.
+- Library's main area shows the recent search, with author/year/source filters and
+  relevance/year/author sorting. These refine fetched results without changing
+  search ranking. **Clear recent search** clears that view, not pinned papers or
+  server caches. Sidebar pinned papers support select-all and confirmed bulk
+  removal; on mobile the pinned list can be expanded without crowding the module.
+- **Space memory**, **Findings**, and **Open questions** are integrated into the
+  workspace header across modules, with details expanded below its controls.
+  The existing AI summary is retained; the live overview adds
+  recent saved notes, conversations, and displayed findings from the latest
+  comparison. Candidate gaps remain explicitly labeled as candidates.
+- The notification bell reports completed or failed tasks. Read/dismissed items do
+  not retain an unread badge; maintenance warnings remain reviewable without
+  repeating a legacy toast on every visit. No system notification permission is
+  needed. For administrators with a legacy setup audit, data-maintenance counts
+  are checked against the current database, not copied from the historical setup
+  snapshot. Resolved issues disappear; the original audit remains unchanged.
+- The dashboard focuses on research spaces without a backend-readiness badge.
+  Actual loading or connection failures still show an error and retry control.
+- Compare hides the model-tier card while retaining model provenance in collapsed
+  technical details. Wide matrices scroll inside the report rather than stretching
+  the page; underlying models and comparison behavior are unchanged. **Previous
+  reports** appears in the main column below the run controls. Saved report contents
+  start hidden, including after refresh or revisiting a space; **Open** displays one
+  below the list and changes to **Close** to hide it again. A new run displays its
+  result in that same area unless a report was explicitly opened or closed while it
+  ran. Literature corpus controls remain in the tools sidebar.
+- Chat's **Export chat** downloads the selected saved conversation as Markdown or
+  JSON, including original messages and citation metadata, even when the screen
+  shows a compressed summary. The existing API exposes at most 1,000 turns per
+  request without pagination; an incomplete export is rejected explicitly rather
+  than silently truncated.
+
 Crossref titles and JATS abstracts are converted to readable text before search
 and ingestion. Its publisher-provided PDF links are only **candidates**, not proof of
 open access: publisher login pages, restricted responses and non-PDF content

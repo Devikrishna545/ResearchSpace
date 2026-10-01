@@ -1,34 +1,22 @@
-Change chat module to the second while making Library module as the opening session for the research space.
-In Chat module, when there is more than 5 pinned papers to show on the left side , internal scroll should be added to it to show all pinned papers. the page should not extend vertically.
-In Library module , the upload pdf session should be moved to the right side and space memory should open when it is asked to open by user, instead of opening automatically.that should be placed under the upload pdf session.
-Findings is now on the right side , its should be little more elaborate, providing a comprehensive summary of the key insights and allowing users to easily navigate through the findings.the section should be interactive, allowing users to expand or collapse individual findings for a more focused view.
-Similar to findings , open question section should be on the right side as well, providing a clear overview of unresolved queries and allowing users to easily track and manage open questions. The section should be interactive, allowing users to expand or collapse individual questions for a more focused view.
-Ensure that all modules maintain a consistent design and layout, providing a seamless user experience across the research space.
-In the Library module , while we pin papers its taking a lot of time to show it as pinned , this should be optimized to provide immediate visual feedback to the user. add an animation to indicate the pinning action.
-In library module , the pinning functionality should be enhanced such that many papers can be selected and pinned simultaneously, improving the efficiency of managing multiple papers.Also select multiple papers to delete.Ask confirmation while deleting a paper or bulk delete actions.
-In Chat module , there should be an option for new chat sessions, allowing users to start fresh conversations without affecting existing ones.
-In Chat module , there should be an option to rename chat sessions, allowing users to organize and identify their conversations more effectively.
-In Chat module , there should be an option to delete chat sessions, allowing users to remove conversations that are no longer needed.
-In Chat module , there should be an option to pin important chat sessions, allowing users to quickly access their most relevant conversations.
-In Chat module , there should be an option to unpin chat sessions, allowing users to remove the pin from conversations that are no longer a priority.
-In Chat module , there should be an option to search through chat sessions, allowing users to quickly find specific conversations based on keywords or participants.
-In Chat module , there should be an option to archive chat sessions, allowing users to remove conversations from the main view without permanently deleting them.
-In Chat module , there should be an option to unarchive chat sessions, allowing users to restore previously archived conversations back to the main view.
-In chat module, there should be the context and users should be able to mention other chat sessions, allowing users to reference and link to specific conversations within their messages.
-In chat module chat compression should be implemented, allowing long conversations to be summarized or condensed for easier review and navigation.Should have access to all chat context and provide options to expand or view the full conversation when needed.
-In Chat module, Arrows should be added for navigating between different chat sessions, allowing users to quickly switch back and forth between conversations.
-In Chat module ,enter should send the question and shift+enter to new line within the message input.
-In chat module we get numbers indicating the citations for references from the paper , when we click to go paper section , the corresponding paper should be shown with highlighted section.
-In compare module , there should be a select all as a toggle option to select all as well as deselect all for papers for comparison, allowing users to quickly include all available papers in the comparison view.
-
-
-
-
-
+ Todo: major enhancements in the UI.
+1.when we switch from one module to other module maintain the sessions properly, so that users do not lose their context or progress.
+for example , when in chat module , when we ask question while waiting for answer when we change module and coming back to chat we will not able to find the question until the answer is received.
+2.Implement a mechanism to automatically save the state of each module, so that users can seamlessly continue their work from where they left off when switching between modules.
+3.In librarymodule , now we have pinned papers on the left and also in the main view , instead of main view ,there we have to add the recent papers from the search and a clear option to clear the recent serach to get new papers there . the select all kind of button for pinned paers should show in the left sidebar pinned papers.
+4.Improve the search functionality in the library module to allow users to filter and sort papers based on various criteria such as relevance, date, and authors.
+5.findings , open questions can be out of the space memory, allowing users to manage and organize their research more effectively.
+6.space memory should be dynamically updating with the latest findings, notes, and interactions from all modules, ensuring that users always have access to the most current information.
+7.currently showing a notification always in our app is not correct , check it . Notifications can happen when one module performs its task and ends it , a notification to user can be provided.
+8.The user interface has to be enhanced for each modules according to their specific functionalities and user interactions, ensuring a more intuitive and efficient user experience.
+9.space memory , open question and findings are common for all modules and it should be arranged in the ui in a consistent and accessible manner.
+10.some functionalities are there only specifically for some modules , those has to be arranged properly in the ui according to their relevance and usage within each module.
+11.In compare module , model tier option should not be visible to the users.
+12.In compare module , when we get the result of comparison , the complete ui becomes unstable and not properly responsive, requiring a fix to ensure a stable and consistent user experience.
+13.In chat module, there should be an option to export chat sessions, allowing users to save and share their conversations outside the platform.
 
 
 future enhancements:
-In chat module, there should be an option to export chat sessions, allowing users to save and share their conversations outside the platform.
-A new module to write Research papers from our finidings and notes with templates and formatting options, allowing users to efficiently compile their research into well-structured documents.
-Include ollama model gemma4:e4b,as the largest and strongest model available for research purposes, ensuring high-quality and accurate results.
-fallbacks for small and medium models should be defined on purposes of ensuring that users have access to appropriate model capabilities based on their research needs.Try using Qwen3-VL as a fallback option.
+1.A new module to write Research papers from our finidings and notes with templates and formatting options, allowing users to efficiently compile their research into well-structured documents.
+2.Include ollama model gemma4:e4b,as the largest and strongest model available for research purposes, ensuring high-quality and accurate results.
+3.fallbacks for small and medium models should be defined on purposes of ensuring that users have access to appropriate model capabilities based on their research needs.Try using Qwen3-VL as a fallback option.
+4.Degraded papers in library have an external link , if possible collect webscrape or collect those page contents to get the paper content.

@@ -6,6 +6,7 @@ import { AccountSettings } from "./account-settings";
 import { LegacyNotifications } from "./legacy-notifications";
 import { OpenAlexConsentDialog } from "@/features/discovery/components/openalex-consent-dialog";
 import { BrandAuth, BrandWordmark } from "@/components/ui/brand";
+import { WorkspaceStateProvider } from "@/features/spaces/use-workspace-state";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Request failed. Please try again.";
@@ -70,11 +71,13 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     />
   );
 
-  return <>
+  if (!status.user) return <main className="p-8"><p role="alert">Your session has no account information. Please sign in again.</p><button className="btn mt-4" onClick={() => void authenticate(api.logout)}>Sign out</button></main>;
+
+  return <WorkspaceStateProvider key={status.user.id} userId={status.user.id}>
     <header className="relative z-50 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-white/70 px-5 py-2 text-sm md:px-10">
       <BrandWordmark className="text-lg" />
       <div className="flex items-center gap-2">
-        <LegacyNotifications warning={status.legacy_warning} />
+        <LegacyNotifications warning={status.legacy_warning} userId={status.user.id} />
         {status.user ? <AccountSettings user={status.user} consent={status.openalex_consent} busy={busy} onConsentChanged={refresh} onLogoutAll={() => authenticate(api.logoutAll)} /> : null}
         <button className="btn" disabled={busy} onClick={() => void authenticate(api.logout)}>Log out</button>
       </div>
@@ -88,7 +91,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         onSaved={refresh}
         onClose={() => setDismissedConsentFor(status.user?.id ?? null)}
       /> : null}
-  </>;
+  </WorkspaceStateProvider>;
 }
 
 function AuthForm({ setup, busy, error, onSubmit }: {

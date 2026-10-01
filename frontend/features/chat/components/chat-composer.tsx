@@ -13,7 +13,7 @@ const MAX_SUGGESTIONS = 6;
  * Message input: Enter sends, Shift+Enter inserts a newline, and typing `@` offers other
  * chat sessions to reference. Selected mentions are tracked by id alongside the text.
  */
-export function ChatComposer({ value, onChange, mentions, onMentionsChange, candidates, disabled, busy, onSubmit, placeholder }: {
+export function ChatComposer({ value, onChange, mentions, onMentionsChange, candidates, disabled, busy, onSubmit, placeholder, active = true }: {
   value: string;
   onChange: (value: string) => void;
   mentions: SessionMention[];
@@ -25,8 +25,11 @@ export function ChatComposer({ value, onChange, mentions, onMentionsChange, cand
   /** Receives the live textarea text and mentions, which can be newer than the last render. */
   onSubmit: (text: string, mentions: SessionMention[]) => void;
   placeholder?: string;
+  active?: boolean;
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusFrame = useRef<number | null>(null);
+  useEffect(() => () => { if (focusFrame.current !== null) window.cancelAnimationFrame(focusFrame.current); }, [active]);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [highlight, setHighlight] = useState(0);
   // Start index of an `@` the user dismissed with Escape, so Enter sends instead of picking.
@@ -62,15 +65,16 @@ export function ChatComposer({ value, onChange, mentions, onMentionsChange, cand
       onMentionsChange(latestMentions.current);
     }
     setMention(null);
-    window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(next.caret, next.caret); });
+    if (active) focusFrame.current = window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(next.caret, next.caret); });
   }
 
   function submitLive() {
     const text = inputRef.current?.value ?? value;
-    if (!busy && !disabled && text.trim()) onSubmit(text, latestMentions.current);
+    if (active && !busy && !disabled && text.trim()) onSubmit(text, latestMentions.current);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!active) return;
     // Read the DOM directly: key events can arrive before React re-renders the latest keystrokes.
     const el = event.currentTarget;
     const caret = el.selectionStart ?? el.value.length;
@@ -100,11 +104,11 @@ export function ChatComposer({ value, onChange, mentions, onMentionsChange, cand
     const nextCaret = caret + (needsSpace ? 2 : 1);
     onChange(text);
     syncMention(text, nextCaret);
-    window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(nextCaret, nextCaret); });
+    if (active) focusFrame.current = window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(nextCaret, nextCaret); });
   }
 
   return <form onSubmit={(event: FormEvent) => { event.preventDefault(); submitLive(); }} className="relative">
-    {pickerOpen ? <ul role="listbox" aria-label="Mention a chat" className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-md overflow-hidden rounded-2xl border border-line bg-paper p-1 shadow-soft">
+    {active && pickerOpen ? <ul role="listbox" aria-label="Mention a chat" className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-md overflow-hidden rounded-2xl border border-line bg-paper p-1 shadow-soft">
       <li className="px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-muted">Reference a chat</li>
       {suggestions.map((session, index) => <li key={session.id} role="option" aria-selected={index === highlight}>
         <button type="button" className={cn("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm", index === highlight ? "bg-indigo-soft text-indigo-deep" : "hover:bg-linen")}

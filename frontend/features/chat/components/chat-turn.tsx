@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { splitMentions } from "@/features/chat/chat-sessions";
@@ -62,6 +62,18 @@ function VerificationTrailDisclosure({ turnId }: { turnId: string }) {
   const [open, setOpen] = useState(false);
   const [trail, setTrail] = useState<VerificationTrail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (open && !trail) api.verification(turnId).then(setTrail).catch((err: unknown) => setError(err instanceof Error ? err.message : "Verification trail unavailable.")); }, [open, trail, turnId]);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!open || trail) return;
+    let cancelled = false;
+    api.verification(turnId)
+      .then((loaded) => { if (!cancelled && mounted.current) setTrail(loaded); })
+      .catch((err: unknown) => { if (!cancelled && mounted.current) setError(err instanceof Error ? err.message : "Verification trail unavailable."); });
+    return () => { cancelled = true; };
+  }, [open, trail, turnId]);
   return <div className="mt-5"><button className="btn" onClick={() => setOpen((v) => !v)}><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} />Verification trail</button>{open ? <div className="mt-4 space-y-4">{error ? <p className="text-sm text-rose">{error}</p> : null}{!trail && !error ? <div className="skeleton h-28" /> : null}{trail?.iterations.map((iteration) => <div key={iteration.iteration} className="rounded-2xl border border-line bg-white p-4"><div className="mb-3 flex flex-wrap items-center gap-2"><span className="rounded-full bg-indigo-soft px-3 py-1 text-xs font-semibold text-indigo-deep">Iteration {iteration.iteration}</span><span className="text-sm text-muted">{iteration.verdict?.verdict ?? "Reviewed"}</span><span className="text-sm text-muted">Score {iteration.verdict?.overall_score ?? "?"}</span><span className="text-sm text-muted">{iteration.latency_ms ? `${Math.round(iteration.latency_ms)}ms` : ""}</span></div><p className="mb-3 text-sm text-muted">Action: {iteration.action_taken ?? "?"}</p>{iteration.verdict?.global_feedback ? <p className="mb-3 rounded-xl bg-linen p-3 text-sm">{iteration.verdict.global_feedback}</p> : null}<div className="space-y-2">{iteration.verdict?.claims?.map((claim) => <div key={claim.claim_id ?? claim.claim_text} className="rounded-xl border border-line p-3"><span className={cn("mb-2 inline-flex rounded-full px-2 py-1 text-[11px] font-bold", claim.status === "SUPPORTED" ? "bg-emerald-50 text-emerald-700" : claim.status === "PARTIAL" ? "bg-amber/10 text-amber" : "bg-rose/10 text-rose")}>{claim.status ?? "CLAIM"}</span><p className="text-sm">{claim.claim_text}</p>{claim.evidence_quote ? <p className="mt-2 text-sm text-muted">Evidence: {claim.evidence_quote}</p> : null}{claim.issue ? <p className="mt-2 text-sm text-rose">{claim.issue}</p> : null}</div>)}</div></div>)}</div> : null}</div>;
 }

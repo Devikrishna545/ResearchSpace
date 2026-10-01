@@ -2,26 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Archive, Copy, MoreHorizontal, Plus, Search, Server, Trash2 } from "lucide-react";
+import { Archive, Copy, MoreHorizontal, Plus, Search, Trash2 } from "lucide-react";
 import { api, asList, ApiError } from "@/lib/api/client";
-import type { HealthStatus, SpaceSummary } from "@/lib/types";
+import type { SpaceSummary } from "@/lib/types";
 import { isCurrentSpaceSnapshot } from "@/features/spaces/dashboard-state";
-import { cn, dateLabel } from "@/lib/utils";
-
-/** Services that must be up to answer questions; qdrant/redis/grobid are optional in dev. */
-const CORE_COMPONENTS = new Set(["database", "ollama"]);
+import { dateLabel } from "@/lib/utils";
 
 export function Dashboard() {
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
-  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
-  const [healthFailed, setHealthFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const listRequest = useRef(0);
-  const healthRequest = useRef(0);
   const mutationVersion = useRef(0);
 
   async function load() {
@@ -29,18 +23,6 @@ export function Dashboard() {
     const version = mutationVersion.current;
     setLoading(true);
     setError(null);
-    const healthCheck = ++healthRequest.current;
-    void api.health().then((result) => {
-      if (healthCheck === healthRequest.current) {
-        setHealth(result);
-        setHealthFailed(false);
-      }
-    }).catch(() => {
-      if (healthCheck === healthRequest.current) {
-        setHealth(null);
-        setHealthFailed(true);
-      }
-    });
     try {
       const response = await api.spaces();
       if (isCurrentSpaceSnapshot(request, listRequest.current, version, mutationVersion.current)) {
@@ -59,7 +41,6 @@ export function Dashboard() {
     void load();
     return () => {
       listRequest.current += 1;
-      healthRequest.current += 1;
     };
   }, []);
 
@@ -97,15 +78,6 @@ export function Dashboard() {
     await load();
   }
 
-  // The health payload is a map of component -> {status}. Optional dev services
-  // (qdrant/redis/grobid) report "degraded" by design, so only the core ones gate the badge.
-  const components = health ? Object.entries(health) : [];
-  const coreDown = components.filter(([name, value]) => CORE_COMPONENTS.has(name) && value?.status !== "ok");
-  const degraded = components.filter(([, value]) => value?.status !== "ok");
-  const healthLabel = healthFailed ? "unavailable" : !health ? "checking" : coreDown.length ? "degraded" : degraded.length ? "ready" : "healthy";
-  const healthy = Boolean(health) && coreDown.length === 0;
-  const healthTitle = components.length ? components.map(([name, value]) => `${name}: ${value?.status ?? "unknown"}`).join("\n") : healthFailed ? "Backend health check failed." : "Contacting backend…";
-
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 md:px-10 md:py-12">
       <header className="mb-10 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
@@ -113,10 +85,6 @@ export function Dashboard() {
           <p className="eyebrow mb-3">Local-first research</p>
           <h1 className="font-serif text-4xl tracking-tight text-ink md:text-6xl">Research Spaces</h1>
           <p className="mt-4 max-w-2xl text-muted">A calm desk for grounded literature search, verified answers, comparison matrices and durable notes.</p>
-        </div>
-        <div className="group relative inline-flex items-center gap-2 self-start rounded-full border border-line bg-white/80 px-3 py-2 text-sm text-muted shadow-card" title={healthTitle}>
-          <span className={cn("h-2.5 w-2.5 rounded-full", !health ? "bg-slate-300" : healthy ? "bg-emerald-500" : "bg-amber-500")} />
-          <Server className="h-4 w-4" /> Backend {healthLabel}
         </div>
       </header>
 
