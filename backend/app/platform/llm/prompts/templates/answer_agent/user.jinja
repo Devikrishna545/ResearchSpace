@@ -4,6 +4,7 @@ Question:
 BEGIN_EVIDENCE_DATA
 {% for chunk in evidence.chunks -%}
 <<<EVIDENCE chunk_id="{{ chunk.chunk_id }}">
+Paper: {{ chunk.source | tojson }}; paper_id: {{ chunk.paper_id | tojson }}; page: {{ chunk.page | tojson }}; section: {{ chunk.section | tojson }}
 {{ chunk.text }}
 >>>
 {% endfor -%}

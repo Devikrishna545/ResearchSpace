@@ -1,4 +1,4 @@
-"""Characterization fingerprints captured before the structure-only migration."""
+"""Contract fingerprints, updated for explicit schema and prompt changes."""
 
 import hashlib
 import importlib
@@ -26,7 +26,7 @@ def test_openapi_matches_pre_migration_contract():
     assert fingerprint(schema) == "452c6e7700720a99266541fb3c7ab799fdc51cc0b2fa6d08f9c7ab3a88e2378c"
 
 
-def test_tables_constraints_and_indexes_match_pre_migration():
+def test_tables_constraints_and_indexes_match_contract():
     definitions = {
         table.name: {
             "ddl": str(CreateTable(table).compile(dialect=dialect())),
@@ -35,7 +35,7 @@ def test_tables_constraints_and_indexes_match_pre_migration():
         for table in Base.metadata.sorted_tables
     }
     assert len(definitions) == 26
-    assert fingerprint(definitions) == "e486fb0e2e3f3b52fde8f8be9ec70712fa3becaf435d23adc6d009a5bd429721"
+    assert fingerprint(definitions) == "fa51ffce6fef5e501f91f5cdd3b441b067455760d20681746d5ba42074243cf0"
 
 
 def test_all_moved_modules_import():
@@ -53,7 +53,7 @@ def test_prompt_assets_and_upload_boundary_survive_relocation():
         if path.is_file() and path.suffix in {".jinja", ".yaml"}
     }
     assert len(assets) == 30
-    assert fingerprint(assets) == "63f6101e25524a890902b97153598feae0c1b3dfa872870f26d0f424865b2a44"
+    assert fingerprint(assets) == "e161aa857d3a977a9faf04a99fda5d7f7782fbbca3c094dd1c345da8ec00cf0c"
     assert PROJECT_ROOT == Path(__file__).resolve().parents[3]
 
 

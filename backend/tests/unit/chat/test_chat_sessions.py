@@ -192,8 +192,10 @@ class FakeLLM:
     async def embed(self, texts, model):
         return [[1.0] for _ in texts]
 
-    async def chat(self, messages, model, temperature=0.0, json_format=False):
+    async def chat(self, messages, model, temperature=0.0, json_format=False, **kwargs):
         self.prompts.append(messages[-1]["content"])
+        if kwargs.get("schema", {}).get("title") == "_AnswerContent":
+            return json.dumps({"claims": [{"text": "Answer", "cited_chunk_ids": ["chunk-1"]}]})
         if json_format:
             return json.dumps({"verdict": "APPROVED", "overall_score": 1.0, "claims": [
                 {"claim_id": "c1", "claim_text": "Answer [chunk-1].", "status": "SUPPORTED", "cited_chunk_ids": ["chunk-1"]}]})
@@ -216,6 +218,11 @@ async def test_chat_answers_are_scoped_to_sessions_with_mentions(db, monkeypatch
     titled = await service.get(first["id"])
     assert titled["title"] == "What is retrieval augmented generation?"
     assert titled["turn_count"] == 2
+    saved = (await service.list_turns(first["id"]))[1]
+    assert saved["verification"]["verified"] is True
+    assert saved["verification"]["confidence"] == result.confidence
+    assert saved["verification"]["iterations"] == result.iterations
+    assert saved["citations"] == [c.model_dump(mode="json") for c in result.citations]
 
     second = await service.create("s1")
     await orchestrator.answer("s1", "Compare with @What is retrieval augmented generation? for vision", session_id=second["id"],
@@ -223,7 +230,9 @@ async def test_chat_answers_are_scoped_to_sessions_with_mentions(db, monkeypatch
     turns = await service.list_turns(second["id"])
     assert turns[0]["mentions"] == [{"id": first["id"], "title": "What is retrieval augmented generation?"}]
     assert turns[0]["content"].startswith("Compare with @What")
-    assert retriever.questions[-1][0] == 'Compare with "What is retrieval augmented generation?" for vision'
+    assert retriever.questions[-1] == ("What evidence covers retrieval augmented generation?",
+                                       ['Compare with "What is retrieval augmented generation?" for vision'])
+    assert any(prompt.startswith("Question:\nWhat evidence covers retrieval augmented generation?") for prompt in llm.prompts)
 
     context = await MemoryService(recent_limit=6).get_context("s1", 800, session_id=second["id"])
     assert [turn.content for turn in context.recent_turns][0].startswith("Compare with")
@@ -251,6 +260,24 @@ async def test_chat_answers_are_scoped_to_sessions_with_mentions(db, monkeypatch
 
 async def _noop():
     return None
+
+
+async def test_note_citations_and_low_confidence_survive_history_reload(db):
+    service = ChatSessionService()
+    chat = await service.create("s1")
+    note_citation = {"marker": 1, "chunk_id": "note-saved", "quote": "User note", "paper_id": None}
+    async with db() as session:
+        session.add(Turn(id="note-answer", space_id="s1", session_id=chat["id"], role="assistant",
+                         content="A note [note-saved].", answer_metadata={
+                             "verified": False, "confidence": 0.5, "iterations": 2,
+                             "low_confidence_warning": "Partial support only.", "citations": [note_citation],
+                         }))
+        await session.commit()
+    saved = (await service.list_turns(chat["id"]))[0]
+    assert saved["citations"] == [note_citation]
+    assert saved["verification"]["verified"] is False
+    assert saved["verification"]["low_confidence_warning"] == "Partial support only."
+    assert (await SpaceService().list_turns("s1"))[0]["verification"] == saved["verification"]
 
 
 async def test_mentions_force_a_context_aware_rewrite():

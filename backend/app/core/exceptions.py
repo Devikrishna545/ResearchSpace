@@ -4,3 +4,4 @@ class ExternalServiceUnavailable(ResearchAssistantError): pass
 class LLMUnavailableError(ExternalServiceUnavailable): pass
 class VectorStoreUnavailableError(ExternalServiceUnavailable): pass
 class VerdictParseError(ResearchAssistantError): pass
+class DraftParseError(ResearchAssistantError): pass

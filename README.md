@@ -69,6 +69,23 @@ navy/teal/orange rather than the app's existing indigo accent.
   shows a compressed summary. The existing API exposes at most 1,000 turns per
   request without pagination; an incomplete export is rejected explicitly rather
   than silently truncated.
+- Chat answers are generated as up to five structured claims with exact retrieved
+  chunk IDs. The reviewer receives those same claim IDs and source titles;
+  bibliography numbers or partial IDs are never guessed into valid citations.
+  Partial or unreviewed claims cannot receive a verified badge. Valid reviewed
+  claims may still be returned as explicitly unverified best effort.
+- A direct definition or summary matching a full pinned paper title uses that
+  paper's passages; broader and comparative questions retain multi-paper retrieval.
+  Follow-up questions use their standalone rewrite for both retrieval and review,
+  without treating conversation history as evidence.
+- **Peer review & evidence** on each saved answer shows claim findings, reviewer
+  feedback and the reviewed drafts. Evidence buttons also expose citations when
+  older answers have no usable inline markers. For new answers, verification
+  status, warnings, complete reviewer feedback and citation snapshots survive
+  reloads (including note citations). Migration `0009_chat_verification_metadata`
+  adds this storage; it does not recreate metadata missing from historical turns.
+  An abstract-only paper still supplies only abstract evidence, not full-text or
+  page-level support. Missing review records are shown explicitly.
 
 Crossref titles and JATS abstracts are converted to readable text before search
 and ingestion. Its publisher-provided PDF links are only **candidates**, not proof of

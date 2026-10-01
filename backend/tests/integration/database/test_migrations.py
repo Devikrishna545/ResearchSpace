@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 
 
-HEAD = "0008_grounded_compare"
+HEAD = "0009_chat_verification_metadata"
 GROUNDED_TABLES = {"paper_evidence_builds", "document_artifacts", "evidence_facts", "llm_call_logs", "analysis_jobs", "comparison_findings", "literature_corpus_items"}
 
 
@@ -66,6 +66,8 @@ def test_fresh_upgrade_and_scoped_identifiers(db_path):
     with closing(sqlite3.connect(db_path)) as db:
         assert any(row[3] == "chunk_id" and row[2] == "chunks" for row in db.execute("PRAGMA foreign_key_list(notes)"))
         assert any(row[1] == "match_score" and row[3] == 0 for row in db.execute("PRAGMA table_info(citations)"))
+        assert any(row[1] == "answer_metadata" and row[3] == 0 for row in db.execute("PRAGMA table_info(turns)"))
+        assert any(row[1] == "verdict_json" and row[3] == 0 for row in db.execute("PRAGMA table_info(verification_iterations)"))
     run_alembic(db_path, "check")
     with closing(sqlite3.connect(db_path)) as db, db:
         for user in ("a", "b"):

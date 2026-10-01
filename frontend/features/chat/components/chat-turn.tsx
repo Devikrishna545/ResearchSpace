@@ -5,17 +5,20 @@ import { ChevronDown, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { splitMentions } from "@/features/chat/chat-sessions";
 import { mapCitationOccurrences } from "@/features/chat/citation-mapping";
+import { withChatReadTimeout } from "@/features/chat/chat-requests";
 import type { ChatResponse, Citation, ReaderTarget, Turn, VerificationTrail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConfidenceBadge } from "./confidence-badge";
 
 export function ChatTurn({ turn, meta, onCitation, onOpenSession }: { turn: Turn; meta?: ChatResponse; onCitation: (citation: Citation) => void; onOpenSession?: (sessionId: string) => void }) {
   const isUser = turn.role === "user";
+  const verification = meta ?? turn.verification;
   const notAnswerable = !isUser && turn.content.toLowerCase().includes("not answerable from the attached papers");
   return <article className={cn("rounded-3xl p-5", isUser ? "ml-auto max-w-2xl bg-indigo text-white" : "mr-auto border border-line bg-paper")}>
-    <div className="mb-3 flex flex-wrap items-center gap-2"><span className="text-xs font-semibold uppercase tracking-widest opacity-70">{isUser ? "You" : "Assistant"}</span>{meta ? <ConfidenceBadge verified={meta.verified} confidence={meta.confidence} warning={meta.low_confidence_warning} iterations={meta.iterations} /> : null}</div>
+    <div className="mb-3 flex flex-wrap items-center gap-2"><span className="text-xs font-semibold uppercase tracking-widest opacity-70">{isUser ? "You" : "Assistant"}</span>{!isUser && verification ? <ConfidenceBadge verified={verification.verified} confidence={verification.confidence} warning={verification.low_confidence_warning} iterations={verification.iterations} /> : null}</div>
     {notAnswerable ? <div className="mb-3 rounded-2xl border border-indigo/20 bg-white/70 p-3 text-sm text-muted">The assistant abstained because the attached evidence was insufficient.</div> : null}
     {isUser ? <UserText content={turn.content} turn={turn} onOpenSession={onOpenSession} /> : <CitationText content={turn.content} citations={turn.citations ?? []} onCitation={onCitation} />}
+    {!isUser && turn.citations?.length ? <div className="mt-4 flex flex-wrap gap-2" aria-label="Answer evidence">{turn.citations.map((citation, index) => <button key={`${citation.chunk_id}-${index}`} className="btn text-xs" onClick={() => onCitation(citation)}>Evidence {index + 1}{citation.page != null ? ` · Page ${citation.page}` : ""}</button>)}</div> : null}
     {!isUser && !turn.id.startsWith("local-") ? <VerificationTrailDisclosure turnId={turn.id} /> : null}
   </article>;
 }
@@ -62,6 +65,7 @@ function VerificationTrailDisclosure({ turnId }: { turnId: string }) {
   const [open, setOpen] = useState(false);
   const [trail, setTrail] = useState<VerificationTrail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -70,10 +74,32 @@ function VerificationTrailDisclosure({ turnId }: { turnId: string }) {
   useEffect(() => {
     if (!open || trail) return;
     let cancelled = false;
-    api.verification(turnId)
+    setError(null);
+    withChatReadTimeout(api.verification(turnId))
       .then((loaded) => { if (!cancelled && mounted.current) setTrail(loaded); })
       .catch((err: unknown) => { if (!cancelled && mounted.current) setError(err instanceof Error ? err.message : "Verification trail unavailable."); });
     return () => { cancelled = true; };
-  }, [open, trail, turnId]);
-  return <div className="mt-5"><button className="btn" onClick={() => setOpen((v) => !v)}><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} />Verification trail</button>{open ? <div className="mt-4 space-y-4">{error ? <p className="text-sm text-rose">{error}</p> : null}{!trail && !error ? <div className="skeleton h-28" /> : null}{trail?.iterations.map((iteration) => <div key={iteration.iteration} className="rounded-2xl border border-line bg-white p-4"><div className="mb-3 flex flex-wrap items-center gap-2"><span className="rounded-full bg-indigo-soft px-3 py-1 text-xs font-semibold text-indigo-deep">Iteration {iteration.iteration}</span><span className="text-sm text-muted">{iteration.verdict?.verdict ?? "Reviewed"}</span><span className="text-sm text-muted">Score {iteration.verdict?.overall_score ?? "?"}</span><span className="text-sm text-muted">{iteration.latency_ms ? `${Math.round(iteration.latency_ms)}ms` : ""}</span></div><p className="mb-3 text-sm text-muted">Action: {iteration.action_taken ?? "?"}</p>{iteration.verdict?.global_feedback ? <p className="mb-3 rounded-xl bg-linen p-3 text-sm">{iteration.verdict.global_feedback}</p> : null}<div className="space-y-2">{iteration.verdict?.claims?.map((claim) => <div key={claim.claim_id ?? claim.claim_text} className="rounded-xl border border-line p-3"><span className={cn("mb-2 inline-flex rounded-full px-2 py-1 text-[11px] font-bold", claim.status === "SUPPORTED" ? "bg-emerald-50 text-emerald-700" : claim.status === "PARTIAL" ? "bg-amber/10 text-amber" : "bg-rose/10 text-rose")}>{claim.status ?? "CLAIM"}</span><p className="text-sm">{claim.claim_text}</p>{claim.evidence_quote ? <p className="mt-2 text-sm text-muted">Evidence: {claim.evidence_quote}</p> : null}{claim.issue ? <p className="mt-2 text-sm text-rose">{claim.issue}</p> : null}</div>)}</div></div>)}</div> : null}</div>;
+  }, [open, trail, turnId, attempt]);
+  return <div className="mt-5">
+    <button className="btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} />Peer review &amp; evidence</button>
+    {open ? <div className="mt-4 space-y-4">
+      {error ? <div><p className="text-sm text-rose">{error}</p><button className="btn mt-2" onClick={() => setAttempt((value) => value + 1)}>Retry review details</button></div> : null}
+      {!trail && !error ? <div className="skeleton h-28" /> : null}
+      {trail?.iterations.length === 0 ? <p className="text-sm text-muted">No peer-review records were saved for this answer.</p> : null}
+      {trail?.iterations.map((iteration) => <div key={iteration.iteration} className="rounded-2xl border border-line bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center gap-2"><span className="rounded-full bg-indigo-soft px-3 py-1 text-xs font-semibold text-indigo-deep">Iteration {iteration.iteration}</span><span className="text-sm text-muted">{iteration.verdict?.verdict ?? "Reviewed"}</span><span className="text-sm text-muted">Score {iteration.verdict?.overall_score ?? "?"}</span><span className="text-sm text-muted">{iteration.latency_ms ? `${Math.round(iteration.latency_ms)}ms` : ""}</span></div>
+        <p className="mb-3 text-sm text-muted">Action: {iteration.action_taken ?? "?"}</p>
+        {iteration.verdict?.global_feedback ? <p className="mb-3 rounded-xl bg-linen p-3 text-sm">{iteration.verdict.global_feedback}</p> : null}
+        {!iteration.verdict?.claims?.length ? <p className="text-sm text-muted">No claim-level review was completed in this iteration.</p> : null}
+        <div className="space-y-2">{iteration.verdict?.claims?.map((claim) => <div key={claim.claim_id ?? claim.claim_text} className="rounded-xl border border-line p-3">
+          <span className={cn("mb-2 inline-flex rounded-full px-2 py-1 text-[11px] font-bold", claim.status === "SUPPORTED" ? "bg-emerald-50 text-emerald-700" : claim.status === "PARTIAL" ? "bg-amber/10 text-amber" : "bg-rose/10 text-rose")}>{claim.status ?? "CLAIM"}</span>
+          <p className="text-sm">{claim.claim_text}</p>
+          {claim.evidence_quote ? <p className="mt-2 text-sm text-muted">Evidence: {claim.evidence_quote}</p> : null}
+          {claim.issue ? <p className="mt-2 text-sm text-rose">{claim.issue}</p> : null}
+          {claim.suggested_correction ? <p className="mt-2 text-sm text-muted">Suggested correction: {claim.suggested_correction}</p> : null}
+        </div>)}</div>
+        {iteration.draft_text ? <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted">Reviewed draft (not the final answer)</summary><p className="mt-2 whitespace-pre-wrap">{iteration.draft_text}</p></details> : null}
+      </div>)}
+    </div> : null}
+  </div>;
 }

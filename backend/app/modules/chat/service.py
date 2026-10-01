@@ -7,7 +7,6 @@ from app.db.session import SessionLocal
 from app.core.ownership import ensure_space_owned
 from app.modules.chat.orm.citation import Citation
 from app.modules.chat.orm.turn import Turn
-from app.modules.chat.orm.verification_iteration import VerificationIteration
 from app.modules.chat.agents.answer_agent import AnswerAgent
 from app.modules.chat.agents.memory_agent import MemoryAgent
 from app.platform.verification.peer_reviewer_agent import PeerReviewerAgent
@@ -80,16 +79,16 @@ class QAOrchestrator:
         memory = MemoryService(agent=MemoryAgent(llm=llm, router=router), settings=None)
         note_service = NoteService()
         context = await memory.get_context(space_id, budget_tokens=800, session_id=chat_session.id, referenced_sessions=referenced)
-        # Use rolling memory for query rewriting only. The answer prompt stays strictly
-        # evidence-grounded to preserve the verification/citation contract.
+        # Resolve follow-up wording without treating conversation memory as evidence.
         rewritten = await QueryRewriter(llm=llm, router=router).rewrite(grounded_question, context)
-        extra_queries = [q for q in rewritten if q != grounded_question]
+        resolved_question = rewritten[0]
+        extra_queries = [q for q in rewritten if q != resolved_question]
         from app.platform.verification.trail_store import trail
         retriever = NotesAwareRetriever(self._build_retriever(space_id), note_service)
         async def embed_citations(texts):
             return await llm.embed(texts, router.model_for(ModelTier.EMBED))
         driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail,embedder=embed_citations)
-        result=await driver.run(space_id,grounded_question,extra_queries=extra_queries)
+        result=await driver.run(space_id,resolved_question,extra_queries=extra_queries)
         result.session_id=chat_session.id
         async def write_turn():
             async with SessionLocal() as session:
@@ -97,7 +96,7 @@ class QAOrchestrator:
                     await ensure_space_owned(session, space_id)
                     answered_at=max(datetime.now(timezone.utc),asked_at+timedelta(microseconds=1))
                     session.add(Turn(id=str(uuid4()),space_id=space_id,session_id=chat_session.id,role='user',content=question,mentions=mentions or None,created_at=asked_at))
-                    session.add(Turn(id=result.turn_id,space_id=space_id,session_id=chat_session.id,role='assistant',content=result.answer,created_at=answered_at))
+                    session.add(Turn(id=result.turn_id,space_id=space_id,session_id=chat_session.id,role='assistant',content=result.answer,created_at=answered_at,answer_metadata=result.model_dump(mode='json',exclude={'turn_id','answer','session_id'})))
                     await sessions.record_activity(session, chat_session.id, grounded_question)
                     await session.flush()
                     for i,citation in enumerate(result.citations):
@@ -105,8 +104,7 @@ class QAOrchestrator:
                         # keep it in the response but do not violate the citations FK.
                         if citation.chunk_id and not citation.chunk_id.startswith('note-'):
                             session.add(Citation(id=str(uuid4()),turn_id=result.turn_id,chunk_id=citation.chunk_id,paper_id=citation.paper_id,section=citation.section,page=citation.page,quote=citation.quote,claim_text=citation.claim_text,match_score=citation.match_score,ordinal=i))
-                    for t in result.verification_traces:
-                        session.add(VerificationIteration(id=str(uuid4()),turn_id=result.turn_id,iteration=t.iteration,draft_text=t.draft_text,verdict=t.verdict.verdict.value,overall_score=t.verdict.overall_score,claim_findings=[c.model_dump(mode='json') for c in t.verdict.claims],missing_evidence_queries=t.verdict.missing_evidence_queries,action_taken=t.action_taken.value,latency_ms=t.latency_ms,model_used=t.model_used))
+                    await trail.persist_to_session(result.turn_id,result.verification_traces,session)
         await retry_sqlite_locked(write_turn)
         task = asyncio.create_task(memory.on_turn_complete(space_id, None))
         task.add_done_callback(lambda t: logger.warning("Memory background update failed", exc_info=t.exception()) if t.exception() else None)

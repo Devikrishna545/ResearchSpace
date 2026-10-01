@@ -1,7 +1,6 @@
 from app.platform.verification.schemas import ClaimFinding,ClaimStatus,LoopAction,VerdictType
 from app.platform.verification.grounding import MIN_GROUNDING_SIMILARITY
-import re
-BAD_FOR_ACCEPTANCE={ClaimStatus.UNSUPPORTED,ClaimStatus.CONTRADICTED,ClaimStatus.MISCITED}
+BAD_FOR_ACCEPTANCE={ClaimStatus.PARTIAL,ClaimStatus.UNSUPPORTED,ClaimStatus.CONTRADICTED,ClaimStatus.MISCITED}
 class LoopPolicies:
     def __init__(self,max_iterations:int=3,wall_clock_cap_ms:int=20000,acceptance_threshold:float=0.90): self.max_iterations=max_iterations; self.wall_clock_cap_ms=wall_clock_cap_ms; self.acceptance_threshold=acceptance_threshold
     def prepare_verdict(self,verdict,draft=None,evidence=None,matches=None,require_joint_evidence=False):
@@ -11,23 +10,22 @@ class LoopPolicies:
             feedback=(verdict.global_feedback+' ' if verdict.global_feedback else '')+'Draft has no verifiable claims.'
             return verdict.model_copy(update={'verdict':VerdictType.REVISE,'claims':[],'global_feedback':feedback})
         findings=list(verdict.claims or [])
-        by_id={f.claim_id:f for f in findings if f.claim_id}
+        by_id={f.claim_id:f for f in findings if f.claim_id and sum(other.claim_id==f.claim_id for other in findings)==1}
         covered_by_id=all(c.claim_id in by_id for c in draft_claims)
         if covered_by_id:
             aligned=[by_id[c.claim_id] for c in draft_claims]
         else:
             feedback=(verdict.global_feedback+' ' if verdict.global_feedback else '')+'Reviewer must address every claim in the draft before it can be accepted.'
-            missing=[ClaimFinding(claim_id=claim.claim_id,claim_text=claim.text,status=ClaimStatus.UNSUPPORTED,issue='Reviewer did not reliably address this claim.') for claim in draft_claims]
-            return verdict.model_copy(update={'verdict':VerdictType.REVISE,'claims':missing,'global_feedback':feedback})
+            aligned=[by_id.get(claim.claim_id) or ClaimFinding(claim_id=claim.claim_id,claim_text=claim.text,status=ClaimStatus.UNSUPPORTED,issue='Reviewer did not reliably address this claim.') for claim in draft_claims]
+            verdict=verdict.model_copy(update={'verdict':VerdictType.REVISE,'global_feedback':feedback})
         evidence_ids={c.chunk_id for c in (evidence.chunks if evidence else [])}
-        ordered_ids=[c.chunk_id for c in (evidence.chunks if evidence else [])]
         normalized=[]
         for finding,claim in zip(aligned,draft_claims):
-            update={'claim_id':claim.claim_id,'claim_text':finding.claim_text or claim.text}
+            update={'claim_id':claim.claim_id,'claim_text':claim.text}
             if evidence is not None:
                 resolved=[]; missing=[]
                 for cid in claim.cited_chunk_ids:
-                    rid=self._resolve_cited_id(cid,evidence_ids,ordered_ids)
+                    rid=cid if cid in evidence_ids else None
                     if rid: resolved.append(rid)
                     else: missing.append(cid)
                 if not claim.cited_chunk_ids:
@@ -37,7 +35,6 @@ class LoopPolicies:
                 elif any(not c.text.strip() for c in evidence.chunks if c.chunk_id in resolved):
                     update.update({'status':ClaimStatus.MISCITED,'issue':'Cited passage contains no text.'})
                 else:
-                    # Repair sloppy citations (numeric markers, truncated ids) to canonical chunk ids.
                     claim.cited_chunk_ids=resolved
                     update['cited_chunk_ids']=resolved
                     if matches is not None and resolved and any(
@@ -51,19 +48,6 @@ class LoopPolicies:
                         update.update({'status':ClaimStatus.MISCITED,'issue':'A shared finding needs cited evidence from both papers.'})
             normalized.append(finding.model_copy(update=update))
         return verdict.model_copy(update={'claims':normalized})
-    def _resolve_cited_id(self,cid:str,evidence_ids:set,ordered_ids:list)->str|None:
-        cid=str(cid).strip()
-        if cid in evidence_ids: return cid
-        # Only repair recognizable citation shorthand, not arbitrary fabricated ids.
-        m=re.fullmatch(r'(?:chunk|c)?[-_ ]?(\d+)',cid,re.I)
-        if m:
-            suffix=[e for e in evidence_ids if e.endswith('-'+m.group(1))]
-            if len(suffix)==1: return suffix[0]
-            n=int(m.group(1))
-            if 1<=n<=len(ordered_ids): return ordered_ids[n-1]
-        subs=[e for e in evidence_ids if cid and cid in e]
-        if len(subs)==1: return subs[0]
-        return None
     def is_acceptable(self,verdict,draft=None,evidence=None)->bool:
         verdict=self.prepare_verdict(verdict,draft,evidence)
         return verdict.overall_score>=self.acceptance_threshold and verdict.verdict==VerdictType.APPROVED and not any(c.status in BAD_FOR_ACCEPTANCE for c in verdict.claims)

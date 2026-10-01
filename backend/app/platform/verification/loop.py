@@ -4,8 +4,8 @@ import re
 from time import perf_counter
 from uuid import uuid4
 
-from app.core.exceptions import LLMUnavailableError, VerdictParseError
-from app.modules.chat.schemas.chat import AnsweredTurn, CitationDTO
+from app.core.exceptions import DraftParseError, LLMUnavailableError, VerdictParseError
+from app.modules.chat.schemas.chat import AnsweredTurn, CitationDTO, Draft
 from app.platform.verification.schemas import ClaimStatus, LoopAction, LoopTrace, ReviewVerdict, VerdictType
 from app.platform.llm.model_router import ModelTier
 from app.platform.verification.grounding import match_claims
@@ -65,11 +65,20 @@ class VerificationLoopDriver:
                 async with asyncio.timeout(self._remaining_seconds(start)):
                     iteration = len(history) + 1
                     it = perf_counter()
-                    draft = await self.answer_agent.generate(question, evidence, history)
                     try:
-                        verdict = await self.reviewer_agent.review(question, evidence, draft, iteration=iteration)
-                    except VerdictParseError:
-                        verdict = ReviewVerdict(verdict=VerdictType.REVISE, overall_score=0.0, global_feedback='Reviewer output was unparseable. Rewrite the answer as short factual sentences, each citing evidence chunk ids in [brackets].')
+                        draft = await self.answer_agent.generate(question, evidence, history)
+                    except DraftParseError as exc:
+                        logger.warning('Invalid answer claim output: %s', exc)
+                        draft = Draft(text='')
+                        verdict = self._synthetic_verdict(str(exc), 0.0)
+                    else:
+                        if draft.claims:
+                            try:
+                                verdict = await self.reviewer_agent.review(question, evidence, draft, iteration=iteration)
+                            except VerdictParseError:
+                                verdict = ReviewVerdict(verdict=VerdictType.REVISE, overall_score=0.0, global_feedback='Reviewer output was unparseable. Return concise claims with exact evidence chunk ids.')
+                        else:
+                            verdict = ReviewVerdict(verdict=VerdictType.EVIDENCE_GAP, overall_score=0.0, global_feedback='The answer generator found no supported claims in the retrieved passages.', missing_evidence_queries=[question])
                     joint = self._needs_joint_evidence(question, evidence)
                     verdict = self.controller.prepare_verdict(verdict, draft, evidence, require_joint_evidence=joint)
                     matches = None

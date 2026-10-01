@@ -149,7 +149,9 @@ class SpaceService:
                 )).all():
                     citations.setdefault(turn_id, []).append({'chunk_id': chunk_id, 'quote': quote, 'paper_id': paper_id, 'page': page, 'section': section})
         return [
-            {'id': t.id, 'role': t.role, 'content': t.content, 'created_at': t.created_at.isoformat(), 'session_id': t.session_id, 'mentions': list(t.mentions or []), 'citations': citations.get(t.id, [])}
+            {'id': t.id, 'role': t.role, 'content': t.content, 'created_at': t.created_at.isoformat(), 'session_id': t.session_id, 'mentions': list(t.mentions or []),
+             'citations': (t.answer_metadata or {}).get('citations', citations.get(t.id, [])),
+             'verification': {key: value for key, value in t.answer_metadata.items() if key != 'citations'} if t.answer_metadata else None}
             for t in reversed(rows)
         ]
 

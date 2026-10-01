@@ -17,7 +17,7 @@ class VerificationTrail:
     async def persist_to_session(self,turn_id:str,traces:list,session):
         await session.execute(delete(VerificationIteration).where(VerificationIteration.turn_id==turn_id))
         for t in traces:
-            session.add(VerificationIteration(id=str(uuid4()),turn_id=turn_id,iteration=t.iteration,draft_text=t.draft_text,verdict=t.verdict.verdict.value,overall_score=t.verdict.overall_score,claim_findings=[c.model_dump(mode='json') for c in t.verdict.claims],missing_evidence_queries=t.verdict.missing_evidence_queries,action_taken=t.action_taken.value,latency_ms=t.latency_ms,model_used=t.model_used))
+            session.add(VerificationIteration(id=str(uuid4()),turn_id=turn_id,iteration=t.iteration,draft_text=t.draft_text,verdict=t.verdict.verdict.value,overall_score=t.verdict.overall_score,claim_findings=[c.model_dump(mode='json') for c in t.verdict.claims],missing_evidence_queries=t.verdict.missing_evidence_queries,action_taken=t.action_taken.value,latency_ms=t.latency_ms,model_used=t.model_used,verdict_json=t.verdict.model_dump(mode='json')))
     async def get(self,turn_id):
         if self.session:
             rows=(await self.session.execute(select(VerificationIteration).where(VerificationIteration.turn_id==turn_id).order_by(VerificationIteration.iteration))).scalars().all()
@@ -34,5 +34,5 @@ class VerificationTrail:
             await VerificationTrail(session=session).persist(turn_id,traces)
 
 def _row_to_trace(row):
-    verdict=ReviewVerdict(verdict=VerdictType(row.verdict),overall_score=row.overall_score,claims=[ClaimFinding(**c) for c in row.claim_findings],missing_evidence_queries=row.missing_evidence_queries)
+    verdict=ReviewVerdict.model_validate(row.verdict_json) if row.verdict_json else ReviewVerdict(verdict=VerdictType(row.verdict),overall_score=row.overall_score,claims=[ClaimFinding(**c) for c in row.claim_findings],missing_evidence_queries=row.missing_evidence_queries)
     return LoopTrace(iteration=row.iteration,draft_text=row.draft_text,verdict=verdict,action_taken=LoopAction(row.action_taken),latency_ms=row.latency_ms,model_used=row.model_used)

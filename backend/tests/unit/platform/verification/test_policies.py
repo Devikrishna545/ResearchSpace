@@ -20,7 +20,7 @@ def test_acceptance_requires_reviewer_claim_coverage():
     ])
     assert p.decide(empty,1,1,[],Convergence(),draft,evidence)==LoopAction.REGENERATE
     assert p.decide(omitted,1,1,[],Convergence(),draft,evidence)==LoopAction.REGENERATE
-    assert all(f.status==ClaimStatus.UNSUPPORTED for f in p.prepare_verdict(omitted,draft,evidence).claims)
+    assert [f.status for f in p.prepare_verdict(omitted,draft,evidence).claims]==[ClaimStatus.SUPPORTED,ClaimStatus.UNSUPPORTED]
     assert all(f.status==ClaimStatus.UNSUPPORTED for f in p.prepare_verdict(wrong_ids,draft,evidence).claims)
 def test_unknown_cited_chunk_is_deterministically_miscited():
     p=LoopPolicies(3,20000,0.9)
@@ -78,3 +78,23 @@ def test_empty_cited_passage_cannot_support_claim_without_embeddings():
     draft=Draft(text='claim [e1]',claims=[Claim(claim_id='c1',text='claim [e1]',cited_chunk_ids=['e1'])])
     prepared=p.prepare_verdict(verdict(0.99),draft,EvidenceSet(chunks=[ScoredChunk(chunk_id='e1',text='  ')]))
     assert prepared.claims[0].status==ClaimStatus.MISCITED
+
+
+def test_partial_claim_is_not_verified_even_with_high_score():
+    assert LoopPolicies().decide(verdict(0.99, ClaimStatus.PARTIAL), 1, 1, []) == LoopAction.REGENERATE
+
+
+def test_bibliography_numbers_and_partial_ids_are_not_repaired_into_evidence():
+    evidence = EvidenceSet(chunks=[ScoredChunk(chunk_id="paper-1", text="Evidence")])
+    for cid in ["1", "paper", "aper-1"]:
+        draft = Draft(text=f"Claim [{cid}]", claims=[Claim(claim_id="c1", text="Claim", cited_chunk_ids=[cid])])
+        prepared = LoopPolicies().prepare_verdict(verdict(0.99), draft, evidence)
+        assert prepared.claims[0].status == ClaimStatus.MISCITED
+
+
+def test_duplicate_reviewer_ids_cannot_approve_a_claim():
+    draft = Draft(text="Fact [e1]", claims=[Claim(claim_id="c1", text="Fact", cited_chunk_ids=["e1"])])
+    review = verdict(0.99)
+    review.claims.append(review.claims[0].model_copy())
+    prepared = LoopPolicies().prepare_verdict(review, draft, EvidenceSet(chunks=[ScoredChunk(chunk_id="e1", text="Evidence")]))
+    assert prepared.claims[0].status == ClaimStatus.UNSUPPORTED

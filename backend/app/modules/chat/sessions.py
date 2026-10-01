@@ -212,7 +212,9 @@ class ChatSessionService:
                     })
         return [
             {"id": t.id, "role": t.role, "content": t.content, "created_at": _iso(t.created_at), "session_id": t.session_id,
-             "mentions": list(t.mentions or []), "citations": citations.get(t.id, [])}
+             "mentions": list(t.mentions or []),
+             "citations": (t.answer_metadata or {}).get("citations", citations.get(t.id, [])),
+             "verification": {key: value for key, value in t.answer_metadata.items() if key != "citations"} if t.answer_metadata else None}
             for t in reversed(turns)
         ]
 

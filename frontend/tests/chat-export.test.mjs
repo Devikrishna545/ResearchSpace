@@ -8,7 +8,7 @@ const session = {
 };
 const turns = [
   { id: "question", role: "user", content: "Original compressed question", session_id: "chat", mentions: [{ id: "ref", title: "Earlier" }] },
-  { id: "answer", role: "assistant", content: "Original answer [1]", session_id: "chat", citations: [{ chunk_id: "paper-2", paper_id: "paper", quote: "Evidence", page: 3, match_score: 0.9 }], metadata: { verified: true } },
+  { id: "answer", role: "assistant", content: "Original answer [1]", session_id: "chat", citations: [{ chunk_id: "paper-2", paper_id: "paper", quote: "Evidence", page: 3, match_score: 0.9 }], verification: { verified: true, confidence: 0.95, iterations: 2, verification_url: "/v1/turns/answer/verification" } },
 ];
 
 test("JSON exports preserve the full original conversation, summary, citations and available metadata", () => {

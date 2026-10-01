@@ -1,7 +1,7 @@
 import asyncio
 from time import perf_counter
 
-from app.core.exceptions import LLMUnavailableError
+from app.core.exceptions import DraftParseError, LLMUnavailableError
 from app.platform.verification.refinement_controller import RefinementController
 from app.modules.chat.schemas.chat import Draft,Claim,EvidenceSet,ScoredChunk
 from app.platform.verification.schemas import ClaimFinding,ClaimStatus,LoopAction,ReviewVerdict,VerdictType
@@ -199,3 +199,27 @@ async def test_embedding_unavailable_falls_back_to_original_quote():
     assert result.verified
     assert result.citations[0].quote == 'evidence'
     assert result.citations[0].match_score is None
+
+
+async def test_invalid_answer_shape_is_a_visible_failure_not_a_verified_answer():
+    class InvalidAnswer:
+        async def generate(self, *args):
+            raise DraftParseError("Answer cited a chunk outside the retrieved evidence.")
+    reviewer = FakeReviewer([v(0.99)])
+    result = await VerificationLoopDriver(
+        FakeRetriever(), InvalidAnswer(), reviewer, RefinementController(LoopPolicies(max_iterations=1)),
+    ).run("s", "q")
+    assert not result.verified and not result.citations
+    assert reviewer.calls == 0
+    assert "outside the retrieved evidence" in result.verification_traces[0].verdict.global_feedback
+
+
+async def test_best_effort_keeps_reviewed_claim_without_approving_missing_claim():
+    draft = Draft(text="Known [e1]. Unknown [e1].", claims=[
+        Claim(claim_id="c1", text="Known [e1].", cited_chunk_ids=["e1"]),
+        Claim(claim_id="c2", text="Unknown [e1].", cited_chunk_ids=["e1"]),
+    ])
+    result = await driver([v(0.99)], max_iterations=1, answer=FakeAnswer(draft)).run("s", "q")
+    assert not result.verified
+    assert result.answer == "Known [e1]."
+    assert len(result.citations) == 1

@@ -7,3 +7,4 @@ class Turn(Base):
     # Nullable so turns written by older clients (no session) remain valid.
     session_id:Mapped[str|None]=mapped_column(String,ForeignKey('chat_sessions.id'),nullable=True,index=True)
     mentions:Mapped[list|None]=mapped_column(JSON,nullable=True)
+    answer_metadata:Mapped[dict|None]=mapped_column(JSON,nullable=True)

@@ -14,7 +14,7 @@ export interface SpaceDetail extends SpaceSummary { pins: Pin[]; memory_summary?
 
 export interface Citation { chunk_id: string; quote?: string | null; claim_text?: string | null; match_score?: number | null; paper_id?: string | null; page?: number | string | null; section?: string | null }
 export interface SessionMention { id: string; title: string }
-export interface Turn { id: string; role: "user" | "assistant" | string; content: string; created_at?: string; citations?: Citation[]; session_id?: string | null; mentions?: SessionMention[] }
+export interface Turn { id: string; role: "user" | "assistant" | string; content: string; created_at?: string; citations?: Citation[]; session_id?: string | null; mentions?: SessionMention[]; verification?: Pick<ChatResponse, "confidence" | "iterations" | "verified" | "low_confidence_warning" | "verification_url"> | null }
 export interface ChatResponse { turn_id: string; answer: string; citations: Citation[]; confidence?: number | null; iterations?: number | null; verified?: boolean | null; low_confidence_warning?: string | null; verification_url?: string | null; session_id?: string | null }
 export type ChatSessionStatus = "active" | "archived" | "all";
 export interface ChatSession { id: string; space_id: string; title: string; pinned: boolean; archived: boolean; summary?: string | null; summary_turn_count: number; summary_updated_at?: string | null; turn_count: number; last_message?: string | null; match?: string | null; created_at?: string | null; updated_at?: string | null }

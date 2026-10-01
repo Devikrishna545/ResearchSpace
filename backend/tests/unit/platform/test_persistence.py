@@ -194,12 +194,16 @@ class FakeLLM:
     async def embed(self, texts, model):
         return [[1.0] for _ in texts]
 
-    async def chat(self, messages, model, temperature=0.0, json_format=False):
+    async def chat(self, messages, model, temperature=0.0, json_format=False, **kwargs):
+        if kwargs.get("schema", {}).get("title") == "_AnswerContent":
+            return json.dumps({"claims": [{"text": "Answer", "cited_chunk_ids": ["chunk-1"]}]})
         if json_format:
             return json.dumps(
                 {
                     "verdict": "APPROVED",
                     "overall_score": 1.0,
+                    "global_feedback": "Every claim is supported by the cited passage.",
+                    "hallucination_flags": ["test audit flag"],
                     "claims": [
                         {
                             "claim_id": "c1",
@@ -238,6 +242,10 @@ async def test_turns_citations_and_verification_trail_persist(db, monkeypatch):
     traces = await shared_trail.get(result.turn_id)
     assert len(traces) == 1
     assert traces[0].verdict.overall_score == 1.0
+    assert traces[0].verdict.global_feedback == "Every claim is supported by the cited passage."
+    assert traces[0].verdict.hallucination_flags == ["test audit flag"]
+    assert turns[1].answer_metadata["verified"] is True
+    assert turns[1].answer_metadata["citations"][0]["quote"] == "Evidence text"
     assert traces[0].model_used == f"answer={Settings().ollama_model_medium}; review={Settings().ollama_model_verify}"
 
 

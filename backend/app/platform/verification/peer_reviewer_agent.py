@@ -10,7 +10,10 @@ class PeerReviewerAgent:
             system=self.prompts.render('peer_reviewer/system.jinja')
             user=self.prompts.render('peer_reviewer/user.jinja',question=question,evidence=evidence,draft=draft)
             model=self.router.model_for(ModelTier.LARGE if iteration>=3 else ModelTier.VERIFY)
-            raw=await self.llm.chat([{'role':'system','content':system},{'role':'user','content':user}],model,temperature=0.0,json_format=True)
+            schema=ReviewVerdict.model_json_schema()
+            schema['$defs']['ClaimFinding']['properties']['claim_id']['enum']=[c.claim_id for c in draft.claims]
+            schema['properties']['claims'].update(minItems=len(draft.claims),maxItems=len(draft.claims))
+            raw=await self.llm.chat([{'role':'system','content':system},{'role':'user','content':user}],model,temperature=0.0,json_format=True,schema=schema)
             return self.parser.parse(raw)
         ids={c.chunk_id for c in evidence.chunks}; findings=[]
         for claim in draft.claims:
