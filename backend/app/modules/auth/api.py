@@ -23,7 +23,7 @@ from app.modules.papers.orm.paper import Paper
 from app.modules.spaces.orm.pin import Pin
 from app.modules.spaces.orm.research_space import ResearchSpace
 from app.modules.auth.orm.user import User
-from app.platform.retrieval.ingest_store import rehydrate_from_db
+from app.platform.retrieval.search_index import get_search_index
 from app.platform.http.client import validate_openalex_contact
 
 router = APIRouter()
@@ -204,7 +204,7 @@ async def bootstrap(body: Bootstrap, request: Request, response: Response):
     token_file.unlink(missing_ok=True)
     _failures.pop(key, None)
     await issue_session(response, user.id)
-    await rehydrate_from_db()
+    await get_search_index().load()
     return {**user_dto(user), "claim": {
         "spaces": claimed_spaces.rowcount, "papers": claimed_papers.rowcount,
         "unreferenced_papers": len(unreferenced_ids),

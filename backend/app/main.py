@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.db import models
 from app.db.session import engine
 from app.core.logging import configure_logging
-from app.platform.retrieval.ingest_store import rehydrate_from_db
+from app.platform.retrieval.search_index import get_search_index
 from app.platform.llm.ollama_client import close_shared_ollama_client
 from app.platform.http.client import close_shared_source_client
 from app.platform.cache.source_results import clear_shared_source_result_cache
@@ -30,7 +30,7 @@ async def lifespan(app:FastAPI):
     if current != head:
         raise RuntimeError(f"Database revision {current!r} is outdated; expected {head!r}. Run the controlled Alembic upgrade.")
     await prepare_setup_token()
-    await rehydrate_from_db()
+    await get_search_index().load()
     try:
         yield
     finally:

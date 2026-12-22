@@ -21,7 +21,7 @@ from app.platform.retrieval.query_rewriter import QueryRewriter
 from app.modules.chat.schemas.chat import ConversationContext, ConversationTurnDTO, EvidenceSet, ReferencedSessionDTO, ScoredChunk
 from app.modules.chat import service as chat_service
 from app.modules.chat import sessions as chat_session_service
-from app.platform.retrieval import ingest_store
+from app.platform.retrieval import ingest_store, search_index
 from app.modules.chat.memory import service as memory_service
 from app.modules.notes import service as note_service
 from app.modules.spaces import service as space_service
@@ -51,7 +51,7 @@ async def db(tmp_path, monkeypatch):
         await session.flush()
         session.add(Chunk(id="chunk-1", paper_id="paper-1", ordinal=0, text="Evidence text", embedding_json=[1.0]))
         await session.commit()
-    for module in (chat_service, chat_session_service, memory_service, note_service, space_service, ingest_store, trail, trail_store):
+    for module in (chat_service, chat_session_service, memory_service, note_service, space_service, ingest_store, search_index, trail, trail_store):
         monkeypatch.setattr(module, "SessionLocal", session_local, raising=False)
     ingest_store.clear()
     shared_trail.memory.clear()

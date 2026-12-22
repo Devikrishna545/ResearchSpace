@@ -25,7 +25,7 @@ from app.modules.chat.orm.turn import Turn
 from app.modules.chat.orm.verification_iteration import VerificationIteration
 from app.modules.chat.schemas.chat import EvidenceSet, ScoredChunk
 from app.modules.chat import service as chat_service
-from app.platform.retrieval import ingest_store
+from app.platform.retrieval import ingest_store, search_index
 from app.modules.chat.memory import service as memory_service
 from app.modules.notes import service as note_service
 from app.modules.papers import service as paper_service
@@ -45,7 +45,7 @@ async def db(tmp_path, monkeypatch):
     async with session_local() as session:
         session.add(User(id="test-owner", email="owner@example.com", is_admin=False))
         await session.commit()
-    for module in (note_service, memory_service, space_service, paper_service, chat_service, ingest_store):
+    for module in (note_service, memory_service, space_service, paper_service, chat_service, ingest_store, search_index):
         monkeypatch.setattr(module, "SessionLocal", session_local, raising=False)
     ingest_store.clear()
     yield session_local

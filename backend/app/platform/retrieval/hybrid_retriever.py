@@ -14,7 +14,7 @@ class HybridRetriever:
         # A direct definition/summary of a full paper title should not drift into
         # similarly named methods from other papers. Comparisons stay multi-paper.
         title_query=re.sub(r'^(?:what is|explain|describe|summarize|summary of) (?:the paper )?', '', normalize_title(question))
-        chunks=self.sparse.chunks if isinstance(self.sparse,SparseSearch) else []
+        chunks=list(getattr(self.sparse,'chunks',None) or [])
         named=[c for c in chunks if c.source and normalize_title(c.source)==title_query]
         paper_ids=set(scope) if scope is not None else {c.paper_id for c in named if c.paper_id}
         scoped=scope is not None or bool(paper_ids)

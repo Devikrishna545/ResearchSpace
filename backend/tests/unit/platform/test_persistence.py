@@ -19,7 +19,7 @@ from app.modules.auth.orm.user import User
 from app.modules.chat.schemas.chat import EvidenceSet, ScoredChunk
 from app.modules.papers.schemas.paper import RawPaperRecord
 from app.modules.chat import service as chat_service
-from app.platform.retrieval import ingest_store
+from app.platform.retrieval import ingest_store, search_index
 from app.modules.papers import service as paper_service
 from app.modules.spaces import service as space_service
 from app.modules.chat.service import QAOrchestrator
@@ -40,7 +40,7 @@ async def db(tmp_path, monkeypatch):
     async with session_local() as session:
         session.add(User(id="test-owner", email="owner@example.com", is_admin=False))
         await session.commit()
-    for module in (paper_service, space_service, chat_service, ingest_store, trail, trail_store):
+    for module in (paper_service, space_service, chat_service, ingest_store, search_index, trail, trail_store):
         monkeypatch.setattr(module, "SessionLocal", session_local, raising=False)
     ingest_store.clear()
     shared_trail.memory.clear()

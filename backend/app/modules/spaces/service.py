@@ -112,9 +112,8 @@ class SpaceService:
                 await session.execute(delete(ResearchSpace).where(ResearchSpace.id == space_id))
                 await session.commit()
         await retry_sqlite_locked(op)
-        from app.platform.retrieval import ingest_store
-        ingest_store.chunks_by_space.pop(space_id, None)
-        ingest_store.vector_store._data.pop(space_id, None)
+        from app.platform.retrieval.search_index import get_search_index
+        await get_search_index().remove_space(space_id)
         return {'id': space_id, 'deleted': True}
 
     async def search_content(self, space_id: str, q: str):

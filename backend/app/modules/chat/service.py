@@ -18,7 +18,7 @@ from app.db.retry import retry_sqlite_locked
 from app.platform.retrieval.hybrid_retriever import HybridRetriever
 from app.platform.retrieval.query_rewriter import QueryRewriter
 from app.platform.retrieval.sparse_search import SparseSearch
-from app.platform.retrieval import ingest_store
+from app.platform.retrieval.search_index import get_search_index
 from app.modules.chat.sessions import ChatSessionService, strip_mentions
 from app.modules.chat.memory.service import MemoryService
 from app.modules.notes.service import NoteService
@@ -53,11 +53,12 @@ class QAOrchestrator:
         policies=LoopPolicies(settings.loop_max_iterations,settings.loop_wall_clock_cap_ms,settings.loop_acceptance_threshold)
         self._retriever=retriever
         self._policies=policies
-    def _build_retriever(self,space_id):
+    async def _build_retriever(self,space_id):
         if self._retriever: return self._retriever
         llm=get_ollama_client()
         async def embed(texts): return await llm.embed(texts,self.settings.ollama_model_embed)
-        return HybridRetriever(dense=ingest_store.vector_store,sparse=SparseSearch(ingest_store.get_chunks(space_id)),embedder=embed)
+        index=get_search_index()
+        return HybridRetriever(dense=index.dense(),sparse=await index.sparse(space_id),embedder=embed)
     async def answer(self,space_id,question,session_id=None,mentioned_session_ids=None):
         asked_at=datetime.now(timezone.utc)
         async with SessionLocal() as session:
@@ -84,7 +85,7 @@ class QAOrchestrator:
         resolved_question = rewritten[0]
         extra_queries = [q for q in rewritten if q != resolved_question]
         from app.platform.verification.trail_store import trail
-        retriever = NotesAwareRetriever(self._build_retriever(space_id), note_service)
+        retriever = NotesAwareRetriever(await self._build_retriever(space_id), note_service)
         async def embed_citations(texts):
             return await llm.embed(texts, router.model_for(ModelTier.EMBED))
         driver=VerificationLoopDriver(retriever,AnswerAgent(llm=llm,router=router),PeerReviewerAgent(llm=llm,router=router),RefinementController(self._policies),trail=trail,embedder=embed_citations)

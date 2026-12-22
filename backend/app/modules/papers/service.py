@@ -24,7 +24,7 @@ from app.modules.spaces.orm.pin import Pin
 from app.modules.spaces.orm.research_space import ResearchSpace
 from app.modules.chat.schemas.chat import ScoredChunk
 from app.modules.papers.schemas.paper import IngestJob, IngestStatus, Paper
-from app.platform.retrieval import ingest_store
+from app.platform.retrieval.search_index import get_search_index
 from app.shared.identifiers import canonical_arxiv_id, canonical_doi
 from app.platform.http.net import validate_public_https_url
 from app.db.retry import retry_sqlite_locked
@@ -371,8 +371,7 @@ class PaperService:
             vectors = await self.llm.embed([c.text for c in chunks], self.settings.ollama_model_embed)
             _validate_vectors(chunks, vectors)
             await self._persist_chunks(str(paper.id), chunks, vectors)
-            await ingest_store.vector_store.upsert(space_id, chunks, vectors)
-            ingest_store.register_chunks(space_id, chunks)
+            await get_search_index().add(space_id, chunks, vectors)
             await self._update_status(str(paper.id), final_status)
             return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=final_status, message=f'Captured; ingested {len(chunks)} chunks')
         except Exception as exc:
@@ -504,8 +503,7 @@ class PaperService:
             if not await self._pin_exists(space_id, str(paper.id)):
                 await self._update_status(str(paper.id), final_status)
                 return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=final_status, message='Ingested but pin removed before publish')
-            await ingest_store.vector_store.upsert(space_id, chunks, vectors)
-            ingest_store.register_chunks(space_id, chunks)
+            await get_search_index().add(space_id, chunks, vectors)
             await self._update_status(str(paper.id), final_status)
             message = f'Pinned; abstract only (full text unavailable); ingested {len(chunks)} chunks' if final_status == IngestStatus.DEGRADED else f'Pinned; ingested {len(chunks)} chunks'
             return IngestJob(job_id=str(uuid4()), paper_id=str(paper.id), status=final_status, message=message)
@@ -605,7 +603,7 @@ class PaperService:
                 await session.execute(delete(Pin).where(Pin.space_id == space_id, Pin.paper_id == paper_id, Pin.space_id.in_(select(ResearchSpace.id).where(ResearchSpace.user_id == owner_id())), Pin.paper_id.in_(select(PaperRow.id).where(PaperRow.owner_id == owner_id()))))
                 await session.commit()
         await retry_sqlite_locked(op)
-        ingest_store.remove_paper_from_space(space_id, paper_id)
+        await get_search_index().remove_paper(space_id, paper_id)
         return {'space_id': space_id, 'paper_id': paper_id, 'unpinned': True}
 
     async def unpin_many(self, space_id: str, paper_ids: list[str]):
@@ -622,7 +620,7 @@ class PaperService:
                 return removed
         removed = await retry_sqlite_locked(op) if wanted else []
         for paper_id in removed:
-            ingest_store.remove_paper_from_space(space_id, paper_id)
+            await get_search_index().remove_paper(space_id, paper_id)
         return {'space_id': space_id, 'unpinned': removed}
 
     async def _load_chunks(self, space_id: str, paper_id: str) -> list[ScoredChunk]:
@@ -634,9 +632,9 @@ class PaperService:
             return []
         chunks = [ScoredChunk(chunk_id=c.id, paper_id=c.paper_id, text=c.text, section=c.section, page=c.page, source=title, metadata={'ordinal': c.ordinal}) for c, title in rows]
         vectors = [c.embedding_json for c, _ in rows]
-        ingest_store.remove_paper_from_space(space_id, paper_id)
-        await ingest_store.vector_store.upsert(space_id, chunks, vectors)
-        ingest_store.register_chunks(space_id, chunks)
+        index = get_search_index()
+        await index.remove_paper(space_id, paper_id)
+        await index.add(space_id, chunks, vectors)
         return chunks
 
     async def _update_status(self, paper_id: str, status: IngestStatus) -> None:
@@ -678,7 +676,7 @@ class PaperService:
                 await session.execute(delete(Chunk).where(Chunk.paper_id == paper_id, Chunk.paper_id.in_(select(PaperRow.id).where(PaperRow.owner_id == owner_id()))))
                 await session.commit()
         await retry_sqlite_locked(op)
-        ingest_store.remove_paper_from_space(space_id, paper_id)
+        await get_search_index().remove_paper(space_id, paper_id)
 
     async def _persist_chunks(self, paper_id: str, chunks: list[ScoredChunk], vectors: list[list[float]]) -> None:
         async def op():
